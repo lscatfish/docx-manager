@@ -52,7 +52,12 @@ def run(ns: argparse.Namespace) -> int:
     pdf = out.with_suffix(".pdf") if ns.pdf else None
     try:
         result: BuildResult = build_project(
-            project, out_docx=out, pdf=pdf, backend=ns.backend, collector=c
+            project,
+            out_docx=out,
+            pdf=pdf,
+            backend=ns.backend,
+            collector=c,
+            keep_going=ns.keep_going,
         )
     except FileNotFoundError as exc:
         print(f"错误：{exc}", file=sys.stderr)
@@ -66,7 +71,7 @@ def run(ns: argparse.Namespace) -> int:
         fmt=ns.format,
         command="build",
         extra={
-            "output": str(result.docx_path),
+            "output": str(result.docx_path) if result.docx_path else None,
             "pdf": str(result.pdf_path) if result.pdf_path else None,
             "pages": result.pages,
             "unverified": result.unverified,
@@ -79,11 +84,18 @@ def run(ns: argparse.Namespace) -> int:
     pdf_missing = ns.pdf and result.pdf_path is None
     failed = c.has_error or (ns.strict and c.has_warn) or pdf_missing
     if ns.format == "text":
+        not_written = result.docx_path is None
         if failed:
             reason = "有诊断未通过" if (c.has_error or (ns.strict and c.has_warn)) else ""
             if pdf_missing:
                 reason = (reason + "；" if reason else "") + "要求了 --pdf 但 PDF 未生成"
-            print(f"构建完成，但{reason}。", file=sys.stderr)
+            # 没写出产物就别说"构建完成"（H9：上一次的有效产物保持不动）
+            head = (
+                "未构建：有 error，产物未写出（上一次的产物保持不动）"
+                if not_written
+                else "构建完成，但"
+            )
+            print(f"{head}{reason}。", file=sys.stderr)
         else:
             note(
                 ns,
@@ -94,7 +106,7 @@ def run(ns: argparse.Namespace) -> int:
                 note(ns, f"未验证：{u}")
         if getattr(ns, "debug", False):
             note(ns, f"耗时：{format_stages(result.timings)}")
-    # 有 error 时产物已写出但标明；按 ADR 006 退出 1
+    # 有 error 时退出 1；产物是否写出取决于 --keep-going（H9）
     return DIAGNOSTICS if failed else OK
 
 

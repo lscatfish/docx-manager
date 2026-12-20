@@ -14,7 +14,7 @@ from docx.shared import Length
 from .. import rules_builtin  # noqa: F401
 from ..assets import check_assets
 from ..config.profile import Profile
-from ..diagnostics import Collector, Diagnostic, Location
+from ..diagnostics import Collector, Diagnostic, Location, Severity
 from ..md.model import Document, Heading, iter_inlines
 from ..md.numbering import number_project
 from ..md.parser import parse_markdown
@@ -64,8 +64,13 @@ def build_project(
     pdf: Path | None = None,
     backend: str = "auto",
     collector: Collector | None = None,
+    keep_going: bool = False,
 ) -> BuildResult:
-    """Markdown → DOCX（可选 PDF）。错误不覆盖旧产物：写到临时文件成功后再 replace。"""
+    """Markdown → DOCX（可选 PDF）。
+
+    H9：有 error 时不覆盖上一次的有效产物。写到临时文件，只有 collector 里没有 error
+    （或调用方明确要求 ``keep_going``）才替换正式产物；否则临时文件删掉、``docx_path`` 留空。
+    """
     collector = collector or Collector()
     manifest = project.manifest
     profile: Profile = project.profile
@@ -192,11 +197,21 @@ def build_project(
     result.timings["render"] = (time.perf_counter() - _t_render) * 1000.0
     result.timings["assets"] = float(ctx.timings.get("assets", 0.0))
     _t_write = time.perf_counter()
-    # ---- 5. 写出（先临时文件，成功后替换；不覆盖上次有效产物）----
+    # ---- 5. 写出（先临时文件；没有 error 才替换——H9）----
     out_docx = Path(out_docx)
     out_docx.parent.mkdir(parents=True, exist_ok=True)
     tmp = out_docx.with_suffix(".tmp.docx")
     document.save(str(tmp))
+    if collector.has_error and not keep_going:
+        # 资产 error（LFS 指针 / 缺失 / 损坏的图）是在渲染阶段攒下的，配置阶段的检查拦不住。
+        # 以前这里无条件 replace：缺图的版本把上一次的有效产物覆盖掉了。
+        tmp.unlink(missing_ok=True)
+        result.docx_path = None
+        result.unverified.append(
+            f"构建产物（本次有 {collector.count(Severity.ERROR)} 个 error，未写出；"
+            "上一次的产物保持不动——加 --keep-going 才强制写出）"
+        )
+        return result
     tmp.replace(out_docx)
     result.docx_path = out_docx
 

@@ -217,16 +217,17 @@ def test_hash_mismatch_points_at_the_manifest_and_tells_how_to_decide(tmp_path: 
 
 
 def test_broken_image_fails_the_build_cleanly(tmp_path: Path, capsys):
-    """截断的 JPEG：对账层只看文件头看不出截断，嵌入时才知道。以前异常穿到顶层，退出 5。"""
+    """截断的 JPEG：对账层只看文件头看不出截断，嵌入时才知道。以前异常穿到顶层，退出 5。
+    现在是 error（不崩），按 H9 默认不写产物；--keep-going 时其它图与正文照常生成。"""
     root = _project(tmp_path)
     code = _run(["-C", str(root), "build"])
     out = capsys.readouterr().out
     assert code == 1, f"应是'有 error'退出 1，实际 {code}\n{out}"
     assert "ASSET/CONVERT-FAILED" in out and "broken.png" in out, out
     assert "内部错误" not in out
-    assert (root / "build").is_dir() and any((root / "build").glob("*.docx")), (
-        "其它图与正文照常生成"
-    )
+    assert not any((root / "build").glob("*.docx")), "有 error：默认不写出产物（H9）"
+    assert _run(["-C", str(root), "build", "--keep-going"]) == 1
+    assert any((root / "build").glob("*.docx")), "--keep-going：其它图与正文照常生成"
 
 
 def test_asset_diagnostics_appear_once_under_verify_build(tmp_path: Path, capsys):
@@ -543,3 +544,160 @@ def test_two_projects_with_same_named_but_different_images_do_not_cross(tmp_path
     assert a_docx.parent != b_docx.parent and a_docx.read_bytes() != b_docx.read_bytes(), (
         "两个项目的产物被写成了同一份"
     )
+
+
+def test_lfs_tracked_follows_gitattributes_pattern_rules(tmp_path: Path):
+    """按 gitignore 的模式规则匹配（gitattributes 沿用同一套）：
+    含 / 的模式相对 .gitattributes 所在目录，不含 / 的匹配任意层级；* 不跨 /；** 跨。
+    以前只认 `*.ext`、精确文件名、相对路径三种——样例 .gitattributes 注释里推荐的
+    `templates/*.docx`、`assets/generated/*.svg` 这类带目录的写法全被判成"未跟踪"，
+    于是 MISSING 会给出"拉取没有用"的错误建议。"""
+    p = tmp_path / "assets" / "gen" / "big.png"
+
+    def rules(text: str) -> bool:
+        (tmp_path / ".gitattributes").write_text(text, encoding="utf-8")
+        return lfs_tracked(tmp_path, p)
+
+    assert rules("assets/gen/big.png filter=lfs\n") is True  # 精确路径
+    assert rules("assets/gen/*.png filter=lfs\n") is True  # 目录下的通配：* 不跨 /
+    assert rules("/assets/gen/*.png filter=lfs\n") is True  # 前导 / 与不写等效
+    assert rules("assets/**/*.png filter=lfs\n") is True  # ** 跨目录
+    assert rules("assets/** filter=lfs\n") is True  # 目录里的一切
+    assert rules("gen/*.png filter=lfs\n") is True  # 含 / 的模式相对根，但只在 gen/ 这一层
+    assert rules("big.png filter=lfs\n") is True  # 不含 /：任意层级
+    assert rules("*.png filter=lfs\n") is True
+    assert rules("big.* filter=lfs\n") is True  # 扩展名通配（以前不认）
+    assert (
+        rules("assets/gen/big.PNG filter=lfs\n") is True
+    )  # 大小写不敏感（lfs_tracked 自己的约定）
+    # 不该匹配的
+    assert rules("*.jpg filter=lfs\n") is False
+    assert rules("other/*.png filter=lfs\n") is False  # 目录不对
+    assert rules("assets/*.png filter=lfs\n") is False  # * 不跨 /：gen/ 这一层没被盖到
+    assert rules("assets/gen/*.jpg filter=lfs\n") is False
+    assert rules("*.png diff=text\n") is False  # 没有 filter=lfs
+    assert rules("# assets/gen/*.png filter=lfs\n") is False  # 注释里的不算
+
+
+def test_missing_hint_is_right_for_directory_level_lfs_rule(tmp_path: Path, capsys):
+    """端到端：项目用 `assets/figs/*.png filter=lfs` 管图，一张没拉下来 → 必须建议拉取，而不是"拉取没有用"。"""
+    from helpers import _run
+
+    root = init_project(tmp_path, title="目录级 LFS")
+    (root / "assets" / "figs").mkdir(parents=True, exist_ok=True)
+    (root / ".gitattributes").write_text(
+        "assets/figs/*.png filter=lfs diff=lfs merge=lfs -text\n", encoding="utf-8"
+    )
+    (root / "body" / "01_overview.md").write_text(
+        "# 概述 {#sec:a}\n\n## 背景 {#sec:b}\n\n![甲](../assets/figs/a.png){#fig:a width=100mm}\n",
+        encoding="utf-8",
+        newline="\n",
+    )
+    code = _run(["-C", str(root), "assets", "check"])
+    out = capsys.readouterr().out
+    assert code == 1
+    (missing,) = [ln for ln in out.splitlines() if "ASSET/MISSING" in ln]
+    assert 'git lfs pull --include="assets/figs/a.png"' in missing, missing
+    assert "拉取没有用" not in missing, missing
+
+
+def test_same_file_referenced_many_times_reports_pointer_once(tmp_path: Path, capsys):
+    """同一个 LFS 指针被 3 处引用：只报首处，并注明另在几处。以前报 3 条一模一样的 LFS-POINTER，
+    每条建议同一条 pull 命令——用户拉一次就全解决，却要读三遍。缺失的图同理。
+    各处的位置仍然要能查到：assets list / deps 按引用处逐行列。"""
+    root = init_project(tmp_path, title="多处引用")
+    (root / "assets").mkdir(exist_ok=True)
+    (root / "assets" / "p.png").write_bytes(POINTER)
+    (root / "body" / "01_overview.md").write_text(
+        "# 概述 {#sec:a}\n\n## 背景 {#sec:b}\n\n"
+        "![甲](../assets/p.png){#fig:a width=50mm}\n\n![乙](../assets/p.png){#fig:b width=50mm}\n\n"
+        "![丙](../assets/p.png){#fig:c width=50mm}\n\n![缺](../assets/gone.png){#fig:d width=50mm}\n\n"
+        "![又缺](../assets/gone.png){#fig:e width=50mm}\n",
+        encoding="utf-8",
+        newline="\n",
+    )
+    assert _run(["-C", str(root), "assets", "check"]) == 1
+    out = capsys.readouterr().out
+    pointers = [ln for ln in out.splitlines() if "ASSET/LFS-POINTER" in ln]
+    missing = [ln for ln in out.splitlines() if "ASSET/MISSING" in ln]
+    assert len(pointers) == 1, pointers
+    assert "另在 2 处引用" in pointers[0] and ":5 " in pointers[0], pointers[0]  # 首处 + 另有几处
+    assert len(missing) == 1, missing
+    assert "另在 1 处引用" in missing[0], missing[0]
+    assert "1 error" in out or "2 error" in out  # 摘要按文件数计，不按引用处重复计
+    # 引用处的完整清单仍可查
+    assert _run(["--format", "json", "-C", str(root), "assets", "deps"]) == 0
+    used = {a["path"]: a["used_by"] for a in json.loads(capsys.readouterr().out)["assets"]}
+    assert [u["line"] for u in used["assets/p.png"]] == [5, 7, 9]
+    assert [u["line"] for u in used["assets/gone.png"]] == [11, 13]
+
+
+def test_build_with_asset_error_keeps_previous_good_artifact(tmp_path: Path, capsys):
+    """H9：错误时不覆盖上一次有效产物。
+
+    实测过的缺陷：先正常构建（2 张图），把一张图换成 LFS 指针再 build → 退出 1，但 build/ 里的
+    产物被换成缺图的版本。build 只在配置阶段拦 error；渲染阶段攒下的资产 error 到写盘时没人看。"""
+    import zipfile
+
+    root = init_project(tmp_path, title="保留好产物")
+    (root / "assets").mkdir(exist_ok=True)
+    (root / "assets" / "a.png").write_bytes(_png())
+    (root / "assets" / "b.png").write_bytes(_png())
+    (root / "body" / "01_overview.md").write_text(
+        "# 概述 {#sec:a}\n\n## 背景 {#sec:b}\n\n![甲](../assets/a.png){#fig:a width=80mm}\n\n"
+        "![乙](../assets/b.png){#fig:b width=80mm}\n",
+        encoding="utf-8",
+        newline="\n",
+    )
+    assert _run(["-C", str(root), "build"]) == 0
+    capsys.readouterr()
+    docx = next((root / "build").glob("*.docx"))
+    good = docx.read_bytes()
+    with zipfile.ZipFile(docx) as z:
+        assert z.read("word/document.xml").decode().count("<w:drawing") == 2
+
+    # 一张图变成 LFS 指针
+    (root / "assets" / "a.png").write_bytes(POINTER)
+    code = _run(["-C", str(root), "build"])
+    captured = capsys.readouterr()
+    out = captured.out + captured.err  # "未构建…"走 stderr，诊断走 stdout
+    assert code == 1 and "ASSET/LFS-POINTER" in out, out
+    assert "未构建" in out and "产物未写出" in out, out  # 没写出产物就别说"构建完成"
+    assert "构建完成" not in out, out
+    assert docx.read_bytes() == good, "上一次的有效产物被覆盖了（H9）"
+    assert not list((root / "build").glob("*.tmp*")), "临时文件残留"
+
+    # 缺失同理
+    (root / "assets" / "a.png").unlink()
+    assert _run(["-C", str(root), "build"]) == 1
+    capsys.readouterr()
+    assert docx.read_bytes() == good
+
+    # --keep-going 明确要求时才强制写出（缺图的版本）
+    assert _run(["-C", str(root), "build", "--keep-going"]) == 1
+    capsys.readouterr()
+    assert docx.read_bytes() != good, "--keep-going 应强制写出"
+
+
+def test_verify_build_does_not_certify_a_stale_artifact(tmp_path: Path, capsys):
+    """构建失败时 build/ 里留着上一次的产物：verify --build 不能拿它说"docx 级通过"。
+    阶段 3 修过 PDF 那一侧的同类问题；H9 修复后 docx 这一侧也要守住。"""
+    root = init_project(tmp_path, title="不验旧产物")
+    (root / "assets").mkdir(exist_ok=True)
+    (root / "assets" / "a.png").write_bytes(POINTER)
+    (root / "body" / "01_overview.md").write_text(
+        "# 概述 {#sec:a}\n\n## 背景 {#sec:b}\n\n![甲](../assets/a.png){#fig:a width=80mm}\n",
+        encoding="utf-8",
+        newline="\n",
+    )
+    # 先用 --keep-going 放一个"旧产物"在 build/ 里
+    assert _run(["-C", str(root), "build", "--keep-going"]) == 1
+    capsys.readouterr()
+    assert next((root / "build").glob("*.docx")).is_file()
+
+    code = _run(["-C", str(root), "verify", "--build", "--levels", "source,docx"])
+    out = capsys.readouterr().out
+    assert code == 1, out
+    assert "已验证级别：source" in out and "source, docx" not in out, out
+    assert "docx 级（构建产物" in out, out
+    assert "不存在；加 --build" not in out, "用户明明加了 --build，这话是误导"

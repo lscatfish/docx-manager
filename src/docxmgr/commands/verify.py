@@ -94,6 +94,8 @@ def run(ns: argparse.Namespace) -> int:
     # ---- 可选：先构建 ----
     docx_path = ns.docx or (ns.project_dir / "build" / f"{project.manifest.project_id}.docx")
     pdf_path = ns.pdf_file or docx_path.with_suffix(".pdf")
+    build_target = docx_path  # 构建失败时 docx_path 会变成 None，先把目标路径留住
+    build_failed = False
     if ns.build:
         from ..render.document import build_project
 
@@ -111,14 +113,30 @@ def run(ns: argparse.Namespace) -> int:
         pages = result.pages
         pdf_fresh = result.pdf_path is not None
         timings = merge_timings(result.timings, timings)
+        if docx_path is None:
+            # 本次构建有 error、产物未写出（H9）：build/ 里的旧 docx 不是这次的证据，不能拿去验
+            # 旧产物然后说"docx 级通过"——那是验收工具撒谎。
+            not_built = next(
+                (u for u in result.unverified if u.startswith("构建产物")), "本次构建有 error"
+            )
+            unverified.append(f"docx 级（{not_built}）")
+            if ns.pdf:
+                unverified.append(f"pdf 级（{not_built}）")
+            build_failed = True
+            # 指到一个肯定不存在的路径：后面所有 is_file() 自然为假，各处走"没有产物"的分支，
+            # 不会回退去验 build/ 里的旧文件（旧 PDF 同理）
+            docx_path = build_target.with_name(build_target.name + ".not-built")
+            pdf_path = docx_path.with_suffix(".pdf")
         if result.pdf_path:
             pdf_path = result.pdf_path
         if ns.pdf and not pdf_fresh:
+            # 构建失败时原因已在"构建产物（…）"里说过，不再重复"PDF 渲染失败"
             # 带上具体原因（result.unverified 里有），不要只说"无可用后端"
             reason = next(
                 (u for u in result.unverified if u.startswith("PDF 渲染")), "PDF 渲染失败"
             )
-            unverified.append(f"pdf 级（{reason}；build/ 里的旧 PDF 不作为本次验收证据）")
+            if not build_failed:
+                unverified.append(f"pdf 级（{reason}；build/ 里的旧 PDF 不作为本次验收证据）")
         unverified.extend(u for u in result.unverified if not u.startswith("PDF 渲染"))
 
     # ---- source ----
@@ -157,7 +175,8 @@ def run(ns: argparse.Namespace) -> int:
             with timed(timings, "verify"):
                 verify_docx(docx_path, project, docs, c)
         else:
-            unverified.append(f"docx 级（{docx_path.name} 不存在；加 --build）")
+            if not build_failed:  # 构建失败的原因上面已说过，不再说"加 --build"
+                unverified.append(f"docx 级（{docx_path.name} 不存在；加 --build）")
     else:
         unverified.append("docx 级（未要求）")
 
