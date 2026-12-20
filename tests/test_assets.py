@@ -1199,3 +1199,61 @@ def test_manifest_fallback_missing_file_is_reported(tmp_path: Path, capsys):
     miss = [ln for ln in out.splitlines() if "ASSET/MISSING" in ln]
     assert miss and "a-fallback.png" in miss[0] and "fig-a-png" in miss[0], out
     assert "fallback" in miss[0], miss[0]
+
+
+def test_lfs_tracked_honors_nested_gitattributes_and_unsetting(tmp_path: Path):
+    """git 的规则：后面的覆盖前面的；更深层目录的 .gitattributes 优先于上层的；`-filter` 取消。
+    以前只读项目根那一份，也不认取消行——用户按 git 的语义配好了，工具却给出相反的建议。"""
+    p = tmp_path / "assets" / "gen" / "big.png"
+    p.parent.mkdir(parents=True)
+
+    def write(root_rules: str | None, nested_rules: str | None) -> bool:
+        (tmp_path / ".gitattributes").write_text(root_rules or "", encoding="utf-8")
+        nested = tmp_path / "assets" / ".gitattributes"
+        if nested_rules is None:
+            nested.unlink(missing_ok=True)
+        else:
+            nested.write_text(nested_rules, encoding="utf-8")
+        return lfs_tracked(tmp_path, p)
+
+    # 子目录的 .gitattributes 单独生效（根的那份没提 png）
+    assert write("# 根的规则没提 png\n", "*.png filter=lfs diff=lfs merge=lfs -text\n") is True
+    # 同一文件两边说法相反：更深的（assets/）说了算
+    assert write("*.png -filter\n", "*.png filter=lfs diff=lfs merge=lfs -text\n") is True
+    assert write("*.png filter=lfs diff=lfs merge=lfs -text\n", "*.png -filter\n") is False
+    # 同一份文件里后面的覆盖前面的：先开 LFS、再对这一个文件取消
+    assert (
+        write("*.png filter=lfs diff=lfs merge=lfs -text\nassets/gen/big.png -filter\n", None)
+        is False
+    )
+    # 反过来：先全局取消、再对这一个文件开
+    assert (
+        write("*.png -filter\nassets/gen/big.png filter=lfs diff=lfs merge=lfs -text\n", None)
+        is True
+    )
+    # 取消行只盖到它写的那一个文件
+    q = tmp_path / "assets" / "other.png"
+    (tmp_path / ".gitattributes").write_text(
+        "*.png filter=lfs diff=lfs merge=lfs -text\nassets/gen/big.png -filter\n", encoding="utf-8"
+    )
+    assert lfs_tracked(tmp_path, p) is False and lfs_tracked(tmp_path, q) is True
+
+
+def test_missing_hint_follows_nested_gitattributes(tmp_path: Path, capsys):
+    """端到端：项目用 assets/.gitattributes 把 figs/ 下的图交给 LFS，缺一张 → 建议拉取。"""
+    from helpers import _run
+
+    root = init_project(tmp_path, title="嵌套 gitattributes")
+    (root / "assets" / "figs").mkdir(parents=True, exist_ok=True)
+    (root / "assets" / ".gitattributes").write_text(
+        "figs/*.png filter=lfs diff=lfs merge=lfs -text\n", encoding="utf-8"
+    )
+    (root / "body" / "01_overview.md").write_text(
+        "# 概述 {#sec:a}\n\n## 背景 {#sec:b}\n\n![甲](../assets/figs/a.png){#fig:a width=60mm}\n",
+        encoding="utf-8",
+        newline="\n",
+    )
+    assert _run(["-C", str(root), "assets", "check"]) == 1
+    out = capsys.readouterr().out
+    (miss,) = [ln for ln in out.splitlines() if "ASSET/MISSING" in ln]
+    assert 'git lfs pull --include="assets/figs/a.png"' in miss, miss

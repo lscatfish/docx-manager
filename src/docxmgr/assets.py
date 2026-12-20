@@ -190,8 +190,13 @@ def _attr_glob_to_regex(pattern: str) -> re.Pattern[str]:
     return re.compile(("^" if anchored else "(?:^|.*/)") + body + r"\Z", re.I)
 
 
-def _lfs_patterns(ga: Path) -> list[re.Pattern[str]]:
-    """.gitattributes 里所有 filter=lfs 规则的模式，按文件（路径 + 大小 + mtime）缓存。"""
+def _lfs_patterns(ga: Path) -> list[tuple[re.Pattern[str], bool]]:
+    """一份 .gitattributes 里所有管 filter 的规则：(模式正则, 是否开启 LFS)，按书写顺序。
+
+    `-filter` 取消：git 的语义是后面的规则覆盖前面的，所以两边都要收、由调用方取最后一个匹配的。
+    以前只收含 filter=lfs 的行——用户先全局开 LFS、再对某个文件 `-filter`，工具仍建议拉取。
+    按文件（路径 + 大小 + mtime）缓存。
+    """
     try:
         st = ga.stat()
         key = (str(ga), st.st_size, st.st_mtime_ns)
@@ -206,25 +211,51 @@ def _lfs_patterns(ga: Path) -> list[re.Pattern[str]]:
         cached = []
         for line in lines:
             rule = line.split("#", 1)[0].strip()
-            if not rule or "filter=lfs" not in rule:
+            if not rule:
                 continue
-            cached.append(_attr_glob_to_regex(rule.split()[0]))
-        _GLOB_CACHE.clear()  # 只留当前这份：项目数有限，不值得做 LRU
+            attrs = rule.split()[1:]
+            # 只看 filter 这一个属性：filter=lfs（开）/ -filter（关）；diff=lfs / merge=lfs 不算数
+            on = any(a == "filter=lfs" for a in attrs)
+            off = any(a == "-filter" for a in attrs)
+            if on or off:
+                cached.append((_attr_glob_to_regex(rule.split()[0]), on))
         _GLOB_CACHE[key] = cached
     return cached
 
 
 def lfs_tracked(root: Path, path: Path) -> bool:
-    """这个路径在项目里是否由 Git LFS 管：看 .gitattributes 里有没有盖到它的 filter=lfs 规则。
+    """这个路径在项目里是否由 Git LFS 管：看各级 .gitattributes 里盖到它的 filter 规则。
 
-    只认项目自己声明的，不猜：没有 .gitattributes、或规则没盖到这个文件，就不建议 git lfs pull
+    git 的语义：更深层目录的 .gitattributes 优先于上层的，同一份文件里后面的覆盖前面的——
+    所以按"根 → 文件所在目录"的顺序拼接所有规则，**最后一个匹配的**说了算。
+    以前只读项目根那一份、也不认 `-filter`，用户按 git 的语义配好了，工具却给出相反的建议。
+
+    只认项目自己声明的，不猜：没有规则盖到这个文件，就不建议 git lfs pull
     （文件不在多半是漏加了，叫人去拉取是误导）。模式语义见 ``_attr_glob_to_regex``。
     """
-    ga = root / ".gitattributes"
-    if not ga.is_file():
-        return False
-    rel = _rel(path, root).replace("\\", "/")  # .gitattributes 的路径规则相对它所在目录
-    return any(rx.match(rel) for rx in _lfs_patterns(ga))
+    decided: bool | None = None
+    for ga in _gitattributes_chain(root, path):
+        for rx, on in _lfs_patterns(ga):
+            sub = _rel(path, ga.parent).replace("\\", "/")  # 该份文件的模式相对它所在目录
+            if rx.match(sub):
+                decided = on
+    return decided is True
+
+
+def _gitattributes_chain(root: Path, path: Path) -> list[Path]:
+    """从项目根到文件所在目录，各级的 .gitattributes（存在的那种），由浅到深。"""
+    out = []
+    try:
+        parts = path.resolve().relative_to(root.resolve()).parts
+    except ValueError:
+        return out
+    d = root
+    for seg in parts[:-1]:  # 逐级目录，不含文件名本身
+        ga = d / ".gitattributes"
+        if ga.is_file():
+            out.append(ga)
+        d = d / seg
+    return out
 
 
 @dataclass
