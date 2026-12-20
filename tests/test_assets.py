@@ -1,0 +1,309 @@
+"""阶段 4：资源清单 ↔ 磁盘 ↔ Markdown 对账；缺对象的失败模拟（任务书 brief.md:122）。
+
+"文件存在"不等于"文件是本体"：LFS 指针也存在。缺对象时必须报 asset ID、路径、预期类别和
+最小补拉建议（brief.md:85），不给"文件存在"就算通过。
+"""
+
+from __future__ import annotations
+
+import struct
+import zlib
+from pathlib import Path
+
+from docxmgr.assets import jpeg_size, lfs_tracked, png_size, sniff
+from helpers import _run, init_project, load
+
+
+def _png(w: int = 300, h: int = 200) -> bytes:
+    def chunk(t: bytes, d: bytes) -> bytes:
+        return struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d) & 0xFFFFFFFF)
+
+    return (
+        b"\x89PNG\r\n\x1a\n"
+        + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0))
+        + chunk(b"IDAT", zlib.compress(b"\x00" * (w * 3 + 1) * h))
+        + chunk(b"IEND", b"")
+    )
+
+
+def _minimal_jpeg(w: int = 64, h: int = 48) -> bytes:
+    """带 SOF0 段的最小 JPEG：python-docx 能读出尺寸（只有文件头的假 JPEG 会在嵌入时失败）。"""
+    sof0 = (
+        b"\xff\xc0"
+        + struct.pack(">H", 17)
+        + bytes([8])
+        + struct.pack(">HH", h, w)
+        + bytes([3, 1, 0x11, 0, 2, 0x11, 1, 3, 0x11, 1])
+    )
+    sos = (
+        b"\xff\xda"
+        + struct.pack(">H", 12)
+        + bytes([3, 1, 0, 2, 0x11, 3, 0x11, 0, 0x3F, 0])
+        + b"\x12\x34"
+    )
+    return (
+        b"\xff\xd8\xff\xe0"
+        + struct.pack(">H", 16)
+        + b"JFIF\x00\x01\x01\x00\x00\x01\x00\x01\x00\x00"
+        + sof0
+        + sos
+        + b"\xff\xd9"
+    )
+
+
+POINTER = (
+    b"version https://git-lfs.github.com/spec/v1\noid sha256:" + b"a1" * 32 + b"\nsize 2345678\n"
+)
+
+
+def _project(tmp_path: Path) -> Path:
+    """一张好图 + 六种坏情况的合成项目。"""
+    root = init_project(tmp_path, title="坏资产")
+    (root / "assets").mkdir(exist_ok=True)
+    good = _png()
+    (root / "assets" / "good.png").write_bytes(good)
+    (root / "assets" / "photo.png").write_bytes(POINTER)  # LFS 指针
+    (root / "assets" / "fake.png").write_bytes(_minimal_jpeg())  # 叫 .png 实为 JPEG
+    (root / "assets" / "tiny.png").write_bytes(_png(20, 10))  # 低分辨率
+    (root / "assets" / "chart.png").write_bytes(_png())  # 登记的 sha256 故意不对
+    (root / "assets" / "orphan.svg").write_text(
+        '<svg xmlns="http://www.w3.org/2000/svg"/>', encoding="utf-8"
+    )
+    (root / "assets" / "stray.png").write_bytes(_png(400, 300))  # 未登记
+    (root / "assets" / "broken.png").write_bytes(b"\xff\xd8\xff\xe0" + b"\x00" * 200)  # 截断的 JPEG
+    body = "\n\n".join(
+        f"![{alt}](../assets/{name}){{#fig:{i} width={w}}}"
+        for i, (alt, name, w) in enumerate(
+            [
+                ("好图", "good.png", "100mm"),
+                ("照片", "photo.png", "100mm"),
+                ("假PNG", "fake.png", "100mm"),
+                ("太小", "tiny.png", "120mm"),
+                ("被换过", "chart.png", "100mm"),
+                ("没登记", "stray.png", "100mm"),
+                ("损坏", "broken.png", "100mm"),
+                ("不存在", "nope.png", "100mm"),
+            ]
+        )
+    )
+    (root / "body" / "01_overview.md").write_text(
+        f"# 概述 {{#sec:a}}\n\n## 背景 {{#sec:b}}\n\n{body}\n", encoding="utf-8"
+    )
+    import hashlib
+
+    (root / "assets.toml").write_text(
+        "schema_version = 1\n\n"
+        + "\n".join(
+            f'[[assets]]\nid = "{aid}"\npath = "assets/{name}"\nlicense = "proprietary"\n{extra}\n'
+            for aid, name, extra in [
+                ("fig-good", "good.png", f'sha256 = "{hashlib.sha256(good).hexdigest()}"'),
+                ("fig-photo", "photo.png", ""),
+                ("fig-fake", "fake.png", ""),
+                ("fig-tiny", "tiny.png", 'width_mm = "120"'),
+                ("fig-chart", "chart.png", f'sha256 = "{hashlib.sha256(good + b"x").hexdigest()}"'),
+                ("fig-orphan", "orphan.svg", ""),
+            ]
+        ),
+        encoding="utf-8",
+        newline="\n",
+    )
+    return root
+
+
+def _assets(tmp_path: Path) -> dict[str, list]:
+    c, proj = load(_project(tmp_path))
+    assert proj is not None
+    from docxmgr.md.parser import parse_markdown
+
+    docs = [
+        (p, parse_markdown((proj.root / p.source).read_text(encoding="utf-8"), file=p.source))
+        for p in proj.manifest.parts
+        if p.source
+    ]
+    from docxmgr.assets import check_assets
+
+    check_assets(proj, docs, c)
+    out: dict[str, list] = {}
+    for d in c.items:
+        out.setdefault(d.rule_id, []).append(d)
+    return out
+
+
+# ---------------- 内容判定 ----------------
+
+
+def test_sniff_uses_magic_not_extension():
+    assert sniff(_png(), ".jpg") == "image/png"  # 扩展名说 JPEG，内容是 PNG → 以内容为准
+    assert sniff(_minimal_jpeg(), ".png") == "image/jpeg"
+    assert (
+        sniff(b'<?xml version="1.0"?><svg xmlns="http://www.w3.org/2000/svg"/>', ".txt")
+        == "image/svg+xml"
+    )
+    assert sniff(POINTER, ".png") is None  # 指针不是图片
+    assert sniff(b"GIF89a" + b"\x00" * 30, ".png") is None  # 不支持的类型不猜
+
+
+def test_image_sizes():
+    assert png_size(_png(123, 45)) == (123, 45)
+    assert jpeg_size(_minimal_jpeg(64, 48)) == (64, 48)
+    assert png_size(POINTER) is None
+    assert jpeg_size(b"\xff\xd8\xff\xe0" + b"\x00" * 10) is None  # 截断
+
+
+def test_lfs_tracked_only_trusts_project_gitattributes(tmp_path: Path):
+    p = tmp_path / "assets" / "x.PNG"
+    assert lfs_tracked(tmp_path, p) is False  # 没有 .gitattributes
+    (tmp_path / ".gitattributes").write_text("*.svg diff=text\n", encoding="utf-8")
+    assert lfs_tracked(tmp_path, p) is False  # 有文件但没盖到 png
+    (tmp_path / ".gitattributes").write_text(
+        "*.png filter=lfs diff=lfs merge=lfs -text\n# *.jpg filter=lfs\n", encoding="utf-8"
+    )
+    assert lfs_tracked(tmp_path, p) is True  # 后缀大小写不敏感；注释里的规则不算
+    (tmp_path / ".gitattributes").write_text("assets/special.png filter=lfs\n", encoding="utf-8")
+    assert lfs_tracked(tmp_path, tmp_path / "assets" / "special.png") is True
+    assert lfs_tracked(tmp_path, p) is False
+
+
+# ---------------- 缺对象的失败模拟 ----------------
+
+
+def test_lfs_pointer_reports_id_path_category_and_minimal_pull(tmp_path: Path):
+    """任务书点名：asset ID、路径、预期类别、最小补拉建议。"""
+    (d,) = _assets(tmp_path)["ASSET/LFS-POINTER"]
+    msg = d.message
+    assert "asset fig-photo" in msg and "assets/photo.png" in msg, msg
+    assert "预期 image/png" in msg and "2.3 MB" in msg, msg
+    assert (
+        d.suggestion == 'git lfs pull --include="assets/photo.png"  （oid sha256:a1a1a1a1a1a1…）'
+    ), d.suggestion
+    assert d.location.line == 7 and d.location.file.endswith("01_overview.md"), d.format_text()
+
+
+def test_missing_hint_depends_on_whether_project_declares_lfs(tmp_path: Path):
+    """文件不在：只有项目自己声明了该类走 LFS 才建议拉取——否则就是漏加，叫人拉取是误导。"""
+    (d,) = _assets(tmp_path)["ASSET/MISSING"]
+    assert "拉取没有用" in d.suggestion, d.suggestion
+    (tmp_path / ".gitattributes").write_text(
+        "*.png filter=lfs diff=lfs merge=lfs -text\n", encoding="utf-8"
+    )
+    (d,) = _assets(tmp_path)["ASSET/MISSING"]
+    assert d.suggestion == 'git lfs pull --include="assets/nope.png"', d.suggestion
+
+
+def test_each_failure_mode_is_caught(tmp_path: Path):
+    got = _assets(tmp_path)
+    assert "ASSET/HASH-MISMATCH" in got  # 源图被换过
+    assert "ASSET/MEDIA-TYPE-MISMATCH" in got  # 扩展名与内容不符
+    (low,) = got["ASSET/LOW-RESOLUTION"]
+    assert "4 dpi" in low.message and "20×10 px" in low.message, low.message
+    assert "ASSET/UNREGISTERED" in got  # 没登记
+    assert "ASSET/UNUSED" in got  # 登记了没人用
+    assert not any(r.startswith("CFG/") for r in got), got.keys()  # 清单本身没写错
+
+
+def test_hash_mismatch_points_at_the_manifest_and_tells_how_to_decide(tmp_path: Path):
+    (d,) = _assets(tmp_path)["ASSET/HASH-MISMATCH"]
+    assert "fig-chart" in d.message and "assets/chart.png" in d.message
+    # 位置指向清单里 fig-chart 那一条自己的 [[assets]] 表头——行号从清单原文查，不写死
+    lines = (tmp_path / "assets.toml").read_text(encoding="utf-8").splitlines()
+    id_line = next(i for i, ln in enumerate(lines, 1) if ln == 'id = "fig-chart"')
+    header = max(i for i, ln in enumerate(lines[:id_line], 1) if ln == "[[assets]]")
+    assert d.location.file == "assets.toml" and d.location.line == header, d.format_text()
+    assert "有意更换" in d.suggestion and "恢复原文件" in d.suggestion, d.suggestion
+
+
+# ---------------- 损坏图片：build 不得以"内部错误"崩溃 ----------------
+
+
+def test_broken_image_fails_the_build_cleanly(tmp_path: Path, capsys):
+    """截断的 JPEG：对账层只看文件头看不出截断，嵌入时才知道。以前异常穿到顶层，退出 5。"""
+    root = _project(tmp_path)
+    code = _run(["-C", str(root), "build"])
+    out = capsys.readouterr().out
+    assert code == 1, f"应是'有 error'退出 1，实际 {code}\n{out}"
+    assert "ASSET/CONVERT-FAILED" in out and "broken.png" in out, out
+    assert "内部错误" not in out
+    assert (root / "build").is_dir() and any((root / "build").glob("*.docx")), (
+        "其它图与正文照常生成"
+    )
+
+
+def test_asset_diagnostics_appear_once_under_verify_build(tmp_path: Path, capsys):
+    """对账有两个入口（lint 与 build_project），verify --build 两个都跑：同一张图只能报一次。"""
+    root = _project(tmp_path)
+    (tmp_path / ".gitattributes").write_text(
+        "*.png filter=lfs diff=lfs merge=lfs -text\n", encoding="utf-8"
+    )
+    _run(["-C", str(root), "verify", "--build", "--levels", "source,docx"])
+    out = capsys.readouterr().out
+    for needle in (
+        "ASSET/LFS-POINTER",
+        "ASSET/MISSING",
+        "ASSET/HASH-MISMATCH",
+        "ASSET/CONVERT-FAILED",
+    ):
+        assert out.count(needle) == 1, f"{needle} 出现 {out.count(needle)} 次\n{out}"
+    # 单独 lint、单独 build 各自照常报告
+    _run(["-C", str(root), "lint"])
+    assert "ASSET/LFS-POINTER" in capsys.readouterr().out
+    _run(["-C", str(root), "build"])
+    assert "ASSET/LFS-POINTER" in capsys.readouterr().out
+
+
+# ---------------- 清单语义层 ----------------
+
+
+def test_manifest_semantics(tmp_path: Path):
+    root = init_project(tmp_path, title="语义")
+    (root / "assets.toml").write_text(
+        'schema_version = 1\n\n[[assets]]\nid = "a"\npath = "assets/a.png"\nsha256 = "abc123"\n'
+        'fallback = "nope"\n\n[[assets]]\nid = "b"\npath = "assets/b.png"\nderived_from = "ghost"\n'
+        'embed = "weird"\n\n[[assets]]\nid = "a"\npath = "assets/c.png"\n',
+        encoding="utf-8",
+        newline="\n",
+    )
+    c, proj = load(tmp_path)
+    assert proj is not None
+    by = {}
+    for d in c.items:
+        by.setdefault(d.rule_id, []).append(d)
+    (ref1, ref2) = sorted(by["ASSET/UNKNOWN-ID"], key=lambda d: d.location.line)
+    assert "fallback = 'nope'" in ref1.message and ref1.location.line == 3, ref1.format_text()
+    assert "derived_from = 'ghost'" in ref2.message and ref2.location.line == 9, ref2.format_text()
+    (bad_hash,) = [d for d in by["CFG/SCHEMA"] if "sha256" in d.message]
+    assert "64 位十六进制" in bad_hash.message and bad_hash.location.line == 3, (
+        bad_hash.format_text()
+    )
+    (dup,) = by["CFG/DUP-ASSET-ID"]
+    assert dup.location.line == 15, dup.format_text()  # 指向第二次出现的那个条目
+    assert all(d.location.file == "assets.toml" for ds in by.values() for d in ds), "位置用相对路径"
+
+
+def test_good_assets_are_silent(tmp_path: Path):
+    """两张合规的图：一条 ASSET 诊断都不该有。"""
+    root = init_project(tmp_path, title="好资产")
+    (root / "assets").mkdir(exist_ok=True)
+    (root / "assets" / "a.png").write_bytes(_png())
+    import hashlib
+
+    (root / "body" / "01_overview.md").write_text(
+        "# 概述 {#sec:a}\n\n![甲](../assets/a.png){#fig:a width=100mm}\n", encoding="utf-8"
+    )
+    (root / "assets.toml").write_text(
+        f'schema_version = 1\n\n[[assets]]\nid = "fig-a"\npath = "assets/a.png"\n'
+        f'sha256 = "{hashlib.sha256(_png()).hexdigest()}"\nlicense = "CC-BY-4.0"\nsource = "self-drawn"\n',
+        encoding="utf-8",
+        newline="\n",
+    )
+    c, proj = load(tmp_path)
+    assert proj is not None
+    from docxmgr.assets import check_assets
+    from docxmgr.md.parser import parse_markdown
+
+    docs = [
+        (p, parse_markdown((proj.root / p.source).read_text(encoding="utf-8"), file=p.source))
+        for p in proj.manifest.parts
+        if p.source
+    ]
+    check_assets(proj, docs, c)
+    assert [d.format_text() for d in c.items if d.rule_id.startswith("ASSET/")] == []

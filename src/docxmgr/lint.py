@@ -126,6 +126,13 @@ def run_lint(
         _equation_rules(ctx, doc)
         _raw_blocks(ctx, doc)
     _manifest_rules(ctx)
+    # 资产对账（清单 ↔ 磁盘 ↔ Markdown）：跨部件收集引用，所以放在逐文件循环之后。
+    # 资产事实类规则（MISSING / LFS-POINTER / …）统一由它报，渲染层不再重复报。
+    from .assets import check_assets
+
+    # verify --build 里 build_project 已经对全部部件对过账（同一 project 对象）：不重复
+    if not getattr(project, "_assets_checked", False):
+        check_assets(project, parts, collector)
     return collector
 
 

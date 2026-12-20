@@ -30,69 +30,28 @@ class Payload:
 
 
 def resolve_asset(ctx, f) -> tuple[Path | None, bytes | None]:
-    """把 Figure 的相对路径解析到项目内；越界/缺失/远程/LFS 指针都报规则。"""
+    """把 Figure 的相对路径解析到项目内，读出字节；拿不到就返回 (None, None)，**不发诊断**。
+
+    资产事实类规则（REMOTE-URL / OUTSIDE-ROOT / MISSING / UNSUPPORTED-FORMAT / LFS-POINTER）统一由
+    src/docxmgr/assets.py 的 check_assets 报——它不构建也能跑，诊断更完整（asset ID、预期类别、
+    按项目 .gitattributes 决定是否建议 git lfs pull）。build_project 在渲染前已经跑过它；
+    以前这里也报一遍，verify --build 里同一张图会出现两条一模一样的 LFS-POINTER。
+    这里只报转换时才知道的：SVG-UNSAFE / SVG-EXTERNAL / CONVERTER-MISSING / CONVERT-FAILED。
+    """
     src = f.src_path
     if "://" in src or src.startswith("data:"):
-        ctx.collector.add(
-            Diagnostic(
-                "ASSET/REMOTE-URL",
-                get("ASSET/REMOTE-URL").default,
-                f"不下载远程图片：{src}",
-                location=Location(file=f.src.file, line=f.src.line_start),
-            )
-        )
         return None, None
     base = ctx.part_dir
     p = (base / src).resolve()
     try:
         p.relative_to(ctx.project_root.resolve())
     except ValueError:
-        ctx.collector.add(
-            Diagnostic(
-                "ASSET/OUTSIDE-ROOT",
-                get("ASSET/OUTSIDE-ROOT").default,
-                f"图片越出项目根：{src}",
-                location=Location(file=f.src.file, line=f.src.line_start),
-            )
-        )
         return None, None
-    if not p.is_file():
-        ctx.collector.add(
-            Diagnostic(
-                "ASSET/MISSING",
-                get("ASSET/MISSING").default,
-                f"图片文件不存在：{src}",
-                expected=f"存在 {p.relative_to(ctx.project_root)}",
-                suggestion="补文件或 git lfs pull",
-                location=Location(file=f.src.file, line=f.src.line_start),
-            )
-        )
-        return None, None
-    if p.suffix.lower() not in IMG_EXT:
-        ctx.collector.add(
-            Diagnostic(
-                "ASSET/UNSUPPORTED-FORMAT",
-                get("ASSET/UNSUPPORTED-FORMAT").default,
-                f"不支持的图片格式：{p.suffix}",
-                location=Location(file=f.src.file, line=f.src.line_start),
-            )
-        )
+    if not p.is_file() or p.suffix.lower() not in IMG_EXT:
         return None, None
     with timed(getattr(ctx, "timings", None), "assets"):
         data = p.read_bytes()
     if len(data) < 400 and LFS_POINTER.match(data):
-        m = re.search(rb"oid sha256:([0-9a-f]{64})", data)
-        oid = m.group(1).decode() if m else "?"
-        ctx.collector.add(
-            Diagnostic(
-                "ASSET/LFS-POINTER",
-                get("ASSET/LFS-POINTER").default,
-                f"文件是 Git LFS 指针而非本体：{src}",
-                expected="真实图片内容",
-                suggestion=f'git lfs pull --include="{p.relative_to(ctx.project_root).as_posix()}"  （oid sha256:{oid[:12]}…）',
-                location=Location(file=f.src.file, line=f.src.line_start),
-            )
-        )
         return None, None
     return p, data
 

@@ -118,6 +118,7 @@ class AssetsManifest:
     path: Path
     entries: list[AssetEntry] = field(default_factory=list)
     by_path: dict[str, AssetEntry] = field(default_factory=dict)
+    line_of: dict[str, int] = field(default_factory=dict)  # asset ID → 该条目 [[assets]] 表头的行号
 
 
 def load_assets(path: Path, collector: Collector) -> AssetsManifest | None:
@@ -133,21 +134,73 @@ def load_assets(path: Path, collector: Collector) -> AssetsManifest | None:
         # schema 已报 CFG/SCHEMA；这里不再往下解，避免把格式错误变成内部错误（退出 5）
         return AssetsManifest(path=path)
     am = AssetsManifest(path=path)
+    raw = read_text(path)
+    header_lines = _array_table_lines(raw, "assets")  # 第 i 个 [[assets]] 表头所在行
+    rel = path.name  # 清单与项目根同级：诊断位置用文件名，与 lint 其它诊断一致
+
+    def diag(rule_id: str, i: int, msg: str, *, expected=None, suggestion=None):
+        # 行号落到该条目自己的 [[assets]] 表头；同一个键在数组表里出现多次，按键名找会张冠李戴
+        return _diag(
+            rule_id,
+            msg,
+            path,
+            expected=expected,
+            suggestion=suggestion,
+            line=header_lines[i] if i < len(header_lines) else None,
+            rel=rel,
+        )
+
     seen_ids: set[str] = set()
     for i, e in enumerate(assets):
         a = AssetEntry(
             **{k: e.get(k) for k in AssetEntry.__dataclass_fields__ if k != "id"} | {"id": e["id"]}
         )
         am.entries.append(a)
+        if a.id not in am.line_of:
+            am.line_of[a.id] = header_lines[i] if i < len(header_lines) else 0
         if a.id in seen_ids:
-            collector.add(_diag("CFG/DUP-ASSET-ID", f"assets[{i}].id = {a.id!r} 重复", path))
+            collector.add(diag("CFG/DUP-ASSET-ID", i, f"assets[{i}].id = {a.id!r} 重复"))
         seen_ids.add(a.id)
         am.by_path.setdefault(a.path.replace("\\", "/"), a)
         if a.embed is not None and a.embed not in ("native", "png", "auto"):
             collector.add(
-                _diag("CFG/SCHEMA", f"assets[{i}].embed = {a.embed!r}，应为 native/png/auto", path)
+                diag("CFG/SCHEMA", i, f"assets[{i}].embed = {a.embed!r}，应为 native/png/auto")
             )
+        if a.sha256 is not None and not re.fullmatch(r"[0-9a-fA-F]{64}", a.sha256):
+            collector.add(
+                diag(
+                    "CFG/SCHEMA",
+                    i,
+                    f"assets[{i}]（{a.id}）的 sha256 应为 64 位十六进制，现为 {len(a.sha256)} 字符",
+                    expected='sha256 = "<64 hex>"',
+                )
+            )
+    # 引用完整性：fallback / derived_from 指向的必须是清单里存在的 ID（要等所有 ID 收齐再查）
+    ids = {a.id for a in am.entries}
+    for i, a in enumerate(am.entries):
+        for field_name in ("fallback", "derived_from"):
+            ref = getattr(a, field_name)
+            if ref is not None and ref not in ids:
+                collector.add(
+                    diag(
+                        "ASSET/UNKNOWN-ID",
+                        i,
+                        f"assets[{i}]（{a.id}）的 {field_name} = {ref!r} 指向不存在的资产 ID",
+                        expected=f"存在 id = {ref!r} 的 [[assets]] 条目",
+                        suggestion="改成已有的 ID，或补上那条登记",
+                    )
+                )
     return am
+
+
+def _array_table_lines(raw: str, name: str) -> list[int]:
+    """每个 [[name]] 表头所在的行号（1 起）。只认顶格的数组表头，不认注释里的。"""
+    out = []
+    pat = re.compile(rf"^\s*\[\[{re.escape(name)}\]\]\s*(#.*)?$")
+    for n, line in enumerate(raw.splitlines(), 1):
+        if pat.match(line):
+            out.append(n)
+    return out
 
 
 @dataclass
@@ -200,8 +253,25 @@ def load_references(path: Path, collector: Collector) -> References | None:
     return refs
 
 
-def _diag(rule_id: str, msg: str, path: Path):
+def _diag(
+    rule_id: str,
+    msg: str,
+    path: Path,
+    *,
+    expected=None,
+    suggestion=None,
+    line: int | None = None,
+    rel: str | None = None,
+):
     from ..diagnostics import Diagnostic, Location
     from ..rules import get
 
-    return Diagnostic(rule_id, get(rule_id).default, msg, location=Location(file=str(path)))
+    # rel 给了就用它（与 lint 的相对路径一致）；没给保留绝对路径（references 的调用方沿用旧行为）
+    return Diagnostic(
+        rule_id,
+        get(rule_id).default,
+        msg,
+        expected=expected,
+        suggestion=suggestion,
+        location=Location(file=rel or str(path), line=line),
+    )

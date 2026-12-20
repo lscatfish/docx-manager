@@ -792,6 +792,14 @@ ACTIVE_NOW = {
     "TEXT/PARA-LENGTH",
     "TEXT/RANGE-TILDE",
     "TEXT/SPACE-UNIT",
+    # 阶段 4：资源清单 ↔ 磁盘 ↔ Markdown 对账（src/docxmgr/assets.py）
+    "ASSET/HASH-MISMATCH",
+    "ASSET/LOW-RESOLUTION",
+    "ASSET/MEDIA-TYPE-MISMATCH",
+    "ASSET/NO-LICENSE",
+    "ASSET/UNREGISTERED",
+    "ASSET/UNKNOWN-ID",
+    "ASSET/UNUSED",
 }
 for _rid in ACTIVE_NOW:
     STATUS[_rid] = "active"

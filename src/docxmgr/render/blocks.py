@@ -438,12 +438,29 @@ def _insert_image(
     if payload is None:
         return None
     run = p.add_run()
-    if payload.kind == "svg":
-        inline = svg_blip_run(
-            run, io.BytesIO(payload.png), payload.svg, width=w, height=h, doc_part=ctx.doc.part
+    try:
+        if payload.kind == "svg":
+            inline = svg_blip_run(
+                run, io.BytesIO(payload.png), payload.svg, width=w, height=h, doc_part=ctx.doc.part
+            )
+        else:
+            inline = run.add_picture(io.BytesIO(payload.data), width=w, height=h)
+    except Exception as exc:
+        # 图片放不进文档：内容损坏/截断、扩展名与内容不符（python-docx 按内容认格式）。
+        # 这是"转换失败"类——渲染层的职责；对账层只看文件头，看不出截断。
+        # 以前这里不接，整个 build 以"内部错误"退出 5。
+        run._r.getparent().remove(run._r)
+        ctx.collector.add(
+            Diagnostic(
+                "ASSET/CONVERT-FAILED",
+                get("ASSET/CONVERT-FAILED").default,
+                f"图片无法嵌入文档：{f.src_path}（{type(exc).__name__}）",
+                expected="完整、可解码的 PNG / JPEG / SVG",
+                suggestion="文件可能损坏或被截断；用看图软件打开确认，或重新导出",
+                location=Location(file=f.src.file, line=f.src.line_start),
+            )
         )
-    else:
-        inline = run.add_picture(io.BytesIO(payload.data), width=w, height=h)
+        return None
     # 超出限宽则按比例缩
     max_w = max_w or _length(str(ctx.layout.get("figure_max_width_mm", 150)), "mm", ctx.page_width)
     max_h = _length(str(ctx.layout.get("figure_max_height_mm", 190)), "mm", ctx.page_width)

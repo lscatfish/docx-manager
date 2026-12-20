@@ -22,13 +22,14 @@ class _Part:
 
 
 class _Project:
-    """最小 Project 替身：lint 只用到 profile.data / rules / root / manifest.parts / manifest.ignore。"""
+    """最小 Project 替身：lint 只用到 profile.data / rules / root / assets / manifest.parts / manifest.ignore。"""
 
     def __init__(self, profile: Profile):
         from docxmgr.config.profile import resolve_rules
 
         self.profile = profile
         self.root = FIX / "_root"
+        self.assets = None  # 没有资源清单：资产对账只做磁盘 ↔ Markdown
         c = Collector()
         self.rules = resolve_rules(profile, None, None, c)
 

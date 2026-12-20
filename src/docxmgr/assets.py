@@ -1,0 +1,389 @@
+"""资产检查：资源清单 ↔ 磁盘 ↔ Markdown 三方对账（任务书 §5 图片、二进制与原始数据）。
+
+三样事实，两两核对：
+- 清单 assets.toml 登记了什么（稳定 asset ID → 路径/类型/哈希/许可）
+- 磁盘上那些路径实际是什么（不存在 / LFS 指针 / 内容类型 / 哈希）
+- Markdown 实际引用了哪些图片（按解析出的 Figure，不按正则扫文本）
+
+原则（brief.md:85）：
+- LFS 本体没拉下来时往往只有指针——必须报 **asset ID、路径、预期类别和最小补拉建议**；
+  不给"文件存在"就算通过，也不塞占位图后交付。
+- 默认只用本地：不 clone、不拉全库、不联网。
+- "文件存在"与"文件是本体"是两件事：指针文件也存在。
+
+与渲染层（render/assets.py）的分工：那边在构建时逐图解析、转换；这里是**不构建也能跑**的
+整清单对账，供 lint 与 `docxmgr assets check/list` 共用。
+"""
+
+from __future__ import annotations
+
+import hashlib
+import re
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from .config.datafiles import AssetEntry
+from .diagnostics import Collector, Diagnostic, Location
+from .md.model import Figure, FigureGroup
+from .rules import get
+
+# ---- 内容类型：按魔数判定，不信扩展名 ----
+PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
+JPEG_MAGIC = b"\xff\xd8\xff"
+SVG_HINT = re.compile(rb"<svg[\s>]", re.I)
+SVG_LEAD = re.compile(rb"^\s*(<\?xml|<!--|<!DOCTYPE|<svg)", re.I)
+LFS_POINTER = re.compile(rb"^version https://git-lfs\.github\.com/spec/v1\s*$", re.M)
+LFS_OID = re.compile(rb"^oid sha256:([0-9a-f]{64})$", re.M)
+LFS_SIZE = re.compile(rb"^size (\d+)$", re.M)
+
+MEDIA_BY_EXT = {
+    ".png": "image/png",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".svg": "image/svg+xml",
+}
+LOW_DPI = 150  # 印刷常用下限；任务书未给门槛
+
+
+def sniff(data: bytes, suffix: str) -> str | None:
+    """按内容判定媒体类型；判断不出返回 None（不回退到扩展名——那正是要核对的）。"""
+    if data[:8] == PNG_MAGIC:
+        return "image/png"
+    if data[:3] == JPEG_MAGIC:
+        return "image/jpeg"
+    if SVG_LEAD.match(data[:512]) and (SVG_HINT.search(data[:8192]) or suffix.lower() == ".svg"):
+        return "image/svg+xml"
+    return None
+
+
+def png_size(data: bytes) -> tuple[int, int] | None:
+    if data[:8] != PNG_MAGIC or len(data) < 24:
+        return None
+    return int.from_bytes(data[16:20], "big"), int.from_bytes(data[20:24], "big")
+
+
+def jpeg_size(data: bytes) -> tuple[int, int] | None:
+    """读 SOF 段取 JPEG 尺寸；读不出返回 None。"""
+    i = 2
+    while i + 9 < len(data):
+        if data[i] != 0xFF:
+            i += 1
+            continue
+        marker = data[i + 1]
+        if marker in (0xD8, 0x01) or 0xD0 <= marker <= 0xD7:
+            i += 2
+            continue
+        seg_len = int.from_bytes(data[i + 2 : i + 4], "big")
+        if 0xC0 <= marker <= 0xCF and marker not in (0xC4, 0xC8, 0xCC):
+            return int.from_bytes(data[i + 7 : i + 9], "big"), int.from_bytes(
+                data[i + 5 : i + 7], "big"
+            )
+        if seg_len < 2:
+            return None
+        i += 2 + seg_len
+    return None
+
+
+def lfs_tracked(root: Path, path: Path) -> bool:
+    """这个路径在项目里是否由 Git LFS 管：看 .gitattributes 里有没有盖到它的 filter=lfs 规则。
+
+    只认项目自己声明的，不猜：没有 .gitattributes、或规则没盖到这个文件，就不建议 git lfs pull
+    （文件不在多半是漏加了，叫人去拉取是误导）。
+    """
+    ga = root / ".gitattributes"
+    if not ga.is_file():
+        return False
+    try:
+        lines = ga.read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return False
+    suffix = path.suffix.lower()
+    rel = _rel(path, root).lower()  # 相对项目根：.gitattributes 的路径规则是相对仓库根写的
+    name = path.name.lower()
+    for line in lines:
+        rule = line.split("#", 1)[0].strip()
+        if not rule or "filter=lfs" not in rule:
+            continue
+        pattern = rule.split()[0].lower()
+        if pattern.startswith("*.") and suffix == pattern[1:]:  # "*.png" → 比较后缀 ".png"
+            return True
+        if pattern in (name, rel) or rel.endswith("/" + pattern.lstrip("/")):
+            return True
+    return False
+
+
+@dataclass
+class AssetFact:
+    """一个图片路径在磁盘上的事实。"""
+
+    path: str  # 相对项目根，正斜杠
+    abs_path: Path
+    exists: bool = False
+    is_pointer: bool = False
+    pointer_oid: str | None = None
+    pointer_size: int | None = None
+    media_type: str | None = None  # 按内容判定
+    declared_type: str | None = None  # 清单声明（media_type），没有则按扩展名推断
+    sha256: str | None = None
+    pixels: tuple[int, int] | None = None
+    entry: AssetEntry | None = None  # 清单里登记的那条（按路径对上）
+
+
+@dataclass
+class AssetReport:
+    facts: dict[str, AssetFact] = field(default_factory=dict)  # path -> fact
+    used_by: dict[str, list[tuple[str, int]]] = field(
+        default_factory=dict
+    )  # path -> [(file, line)]
+    by_id: dict[str, AssetFact] = field(default_factory=dict)  # asset ID -> fact
+
+
+def _rel(p: Path, root: Path) -> str:
+    try:
+        return p.resolve().relative_to(root.resolve()).as_posix()
+    except ValueError:
+        return p.as_posix()
+
+
+def _figures(doc):
+    for b in doc.blocks:
+        if isinstance(b, Figure):
+            yield b
+        elif isinstance(b, FigureGroup):
+            yield from b.items
+
+
+def check_assets(project, docs: list[tuple[object, object]], c: Collector) -> AssetReport:
+    """整清单对账：清单 ↔ 磁盘 ↔ Markdown。不构建、不联网。
+
+    与渲染层同一条路径解析规则：Figure 的 src_path 相对 .md 所在目录（清单 path_base=file）
+    或相对项目根。资产事实类规则（REMOTE-URL / OUTSIDE-ROOT / MISSING / LFS-POINTER /
+    UNSUPPORTED-FORMAT …）统一由这里报；渲染层的 resolve_asset 只静默跳过拿不到本体的图。
+    """
+
+    root: Path = project.root
+    if not root.is_dir():
+        # 项目根不存在（纯语法的测试替身）：没有磁盘可对账，整个跳过，不报一堆假 MISSING
+        return AssetReport()
+    am = getattr(project, "assets", None)  # 清单文件不存在时就是 None：只做磁盘 ↔ Markdown 对账
+    manifest_name = am.path.name if am is not None else "assets.toml"
+    line_of = am.line_of if am is not None else {}  # asset ID → 清单里该条目的行号
+    report = AssetReport()
+    base_is_file = getattr(project.manifest, "assets_path_base", "file") == "file"
+
+    def fact_for(abs_path: Path, rel: str) -> AssetFact:
+        if rel in report.facts:
+            return report.facts[rel]
+        f = AssetFact(path=rel, abs_path=abs_path, exists=abs_path.is_file())
+        report.facts[rel] = f
+        if am is not None:
+            f.entry = am.by_path.get(rel)
+        if f.exists:
+            data = abs_path.read_bytes()
+            if len(data) < 400 and LFS_POINTER.search(data):
+                f.is_pointer = True
+                m = LFS_OID.search(data)
+                f.pointer_oid = m.group(1).decode() if m else None
+                m = LFS_SIZE.search(data)
+                f.pointer_size = int(m.group(1)) if m else None
+            else:
+                f.sha256 = hashlib.sha256(data).hexdigest()
+                f.media_type = sniff(data, abs_path.suffix)
+                if f.media_type == "image/png":
+                    f.pixels = png_size(data)
+                elif f.media_type == "image/jpeg":
+                    f.pixels = jpeg_size(data)
+        if f.entry is not None:
+            f.declared_type = f.entry.media_type or MEDIA_BY_EXT.get(abs_path.suffix.lower())
+            report.by_id[f.entry.id] = f
+        return f
+
+    # ---- 1. Markdown 引用的每张图 ----
+    for part, doc in docs:
+        if part is None or getattr(part, "source", None) is None:
+            continue
+        part_dir = (root / part.source).resolve().parent
+        for fig in _figures(doc):
+            src = fig.src_path
+            loc = Location(file=fig.src.file, line=fig.src.line_start)
+            if "://" in src or src.startswith("data:"):
+                # 资产事实类诊断统一由这里报（渲染层只报转换类的）；默认不下载远程图片
+                c.add(
+                    Diagnostic(
+                        "ASSET/REMOTE-URL",
+                        get("ASSET/REMOTE-URL").default,
+                        f"不下载远程图片：{src}",
+                        expected="项目内的本地图片（构建只用本地资源）",
+                        location=loc,
+                    )
+                )
+                continue
+            base = part_dir if base_is_file else root
+            p = (base / src).resolve()
+            try:
+                p.relative_to(root.resolve())
+            except ValueError:
+                c.add(
+                    Diagnostic(
+                        "ASSET/OUTSIDE-ROOT",
+                        get("ASSET/OUTSIDE-ROOT").default,
+                        f"图片越出项目根：{src}",
+                        expected="图片位于项目目录内",
+                        location=loc,
+                    )
+                )
+                continue
+            rel = _rel(p, root)
+            fact = fact_for(p, rel)
+            report.used_by.setdefault(rel, []).append((fig.src.file, fig.src.line_start))
+            _check_fact(fact, c, loc, root=root, manifest_name=manifest_name, line_of=line_of)
+
+    # ---- 2. 清单自身：没用到的、没声明许可的 ----
+    if am is not None:
+        for e in am.entries:
+            rel = e.path.replace("\\", "/")
+            if rel not in report.used_by:
+                _unused(c, e, manifest_name, line_of.get(e.id))
+            if e.license is None:
+                c.add(
+                    Diagnostic(
+                        "ASSET/NO-LICENSE",
+                        get("ASSET/NO-LICENSE").default,
+                        f"资产 {e.id} 未声明许可",
+                        expected="license = 'SPDX 标识 | proprietary | unknown'",
+                        location=Location(file=manifest_name, line=line_of.get(e.id)),
+                    )
+                )
+    return report
+
+
+def _aid(e: AssetEntry | None) -> str:
+    return f"（asset {e.id}）" if e is not None else ""
+
+
+def _pull_hint(f: AssetFact) -> str:
+    """最小补拉建议：只拉这一个路径，不拉全库（brief.md:85）。"""
+    oid = f"  （oid sha256:{f.pointer_oid[:12]}…）" if f.pointer_oid else ""
+    return f'git lfs pull --include="{f.path}"{oid}'
+
+
+def _check_fact(
+    f: AssetFact,
+    c: Collector,
+    loc: Location,
+    *,
+    root: Path,
+    manifest_name: str,
+    line_of: dict[str, int],
+) -> None:
+    """对一张被引用的图逐条核对。顺序：先"有没有本体"，再"本体对不对"。"""
+    e = f.entry
+    if not f.exists:
+        # 文件不在：只有项目自己声明了该类文件走 LFS，才建议拉取；否则就是漏加文件，别误导
+        hint = (
+            _pull_hint(f)
+            if lfs_tracked(root, f.abs_path)
+            else "补上文件（它不在项目的 .gitattributes LFS 规则里，拉取没有用）"
+        )
+        c.add(
+            Diagnostic(
+                "ASSET/MISSING",
+                get("ASSET/MISSING").default,
+                f"图片文件不存在：{f.path}{_aid(e)}",
+                expected=f"存在 {f.path}",
+                suggestion=hint,
+                location=loc,
+            )
+        )
+        return
+    if f.is_pointer:
+        # 任务书点名：asset ID、路径、预期类别、最小补拉建议
+        expect = f.declared_type or MEDIA_BY_EXT.get(f.abs_path.suffix.lower()) or "未知"
+        size = f"，本体 {f.pointer_size / 1e6:.1f} MB" if f.pointer_size else ""
+        c.add(
+            Diagnostic(
+                "ASSET/LFS-POINTER",
+                get("ASSET/LFS-POINTER").default,
+                f"文件是 Git LFS 指针而非本体：{f.path}{_aid(e)}，预期 {expect}{size}",
+                expected="真实图片内容（二进制）",
+                suggestion=_pull_hint(f),
+                location=loc,
+            )
+        )
+        return
+    if e is None:
+        # 没登记也能构建（渲染层按扩展名处理）；但清单是溯源的依据
+        c.add(
+            Diagnostic(
+                "ASSET/UNREGISTERED",
+                get("ASSET/UNREGISTERED").default,
+                f"图片未在资源清单登记：{f.path}",
+                expected="在 assets.toml 增加 [[assets]] 条目（稳定 ID、许可、来源）",
+                location=loc,
+            )
+        )
+    if f.media_type is None:
+        c.add(
+            Diagnostic(
+                "ASSET/UNSUPPORTED-FORMAT",
+                get("ASSET/UNSUPPORTED-FORMAT").default,
+                f"无法识别图片内容：{f.path}",
+                expected="PNG / JPEG / SVG",
+                location=loc,
+            )
+        )
+        return
+    if f.declared_type and f.declared_type != f.media_type:
+        c.add(
+            Diagnostic(
+                "ASSET/MEDIA-TYPE-MISMATCH",
+                get("ASSET/MEDIA-TYPE-MISMATCH").default,
+                f"声明的类型 {f.declared_type} 与实际内容 {f.media_type} 不符：{f.path}",
+                expected=f"{f.declared_type} 文件",
+                suggestion="改扩展名，或修正清单的 media_type",
+                location=loc,
+            )
+        )
+    if e is not None and e.sha256 and e.sha256.lower() != (f.sha256 or ""):
+        c.add(
+            Diagnostic(
+                "ASSET/HASH-MISMATCH",
+                get("ASSET/HASH-MISMATCH").default,
+                f"资产 {e.id} 内容与清单登记的 sha256 不符：{f.path}",
+                expected=e.sha256[:12] + "…",
+                context=(f.sha256 or "")[:12] + "…",
+                suggestion="源图被替换过。若确属有意更换：更新清单 sha256 并记录来源与版本；否则恢复原文件",
+                # 登记在清单里：位置指向该条目自己的 [[assets]] 表头
+                location=Location(file=manifest_name, line=line_of.get(e.id)),
+            )
+        )
+    if f.pixels and e is not None and e.width_mm:
+        # 按嵌入宽度算有效 DPI
+        try:
+            w_mm = float(str(e.width_mm).rstrip("%"))
+        except ValueError:
+            w_mm = None
+        dpi = f.pixels[0] / (w_mm / 25.4) if w_mm and w_mm > 0 else None
+        if dpi is not None and dpi < LOW_DPI:
+            c.add(
+                Diagnostic(
+                    "ASSET/LOW-RESOLUTION",
+                    get("ASSET/LOW-RESOLUTION").default,
+                    f"资产 {e.id} 在 {w_mm:g} mm 宽下仅 {dpi:.0f} dpi（{f.pixels[0]}×{f.pixels[1]} px）",
+                    expected=f"≥ {LOW_DPI} dpi",
+                    suggestion="换更高分辨率源图，或减小 width_mm",
+                    location=loc,
+                )
+            )
+
+
+def _unused(c: Collector, e: AssetEntry, manifest_name: str, line: int | None) -> None:
+    c.add(
+        Diagnostic(
+            "ASSET/UNUSED",
+            get("ASSET/UNUSED").default,
+            f"资产 {e.id} 在清单里登记但没有任何 Markdown 引用：{e.path}",
+            expected="被某张图引用，或从清单移除",
+            location=Location(file=manifest_name, line=line),
+        )
+    )

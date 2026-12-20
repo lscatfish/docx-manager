@@ -12,6 +12,7 @@ from docx.oxml.ns import qn
 from docx.shared import Length
 
 from .. import rules_builtin  # noqa: F401
+from ..assets import check_assets
 from ..config.profile import Profile
 from ..diagnostics import Collector, Diagnostic, Location
 from ..md.model import Document, Heading, iter_inlines
@@ -91,6 +92,12 @@ def build_project(
         parsed.append((part, parse_markdown(src.read_text(encoding="utf-8"), file=part.source)))
     numbering = number_project(parsed, profile, collector)
     # 编号阶段产生的 XREF 诊断已入 collector
+    # 资产对账：build 不跑 lint，所以渲染前在这里做一遍——缺失/LFS 指针/哈希不符在这里报出来，
+    # 渲染层 resolve_asset 只静默跳过拿不到本体的图（否则同一张图会报两条）。
+    check_assets(project, parsed, collector)
+    # 标记"本次进程已对账"：verify --build 会先 build 再 lint，两边共用同一个 project 对象，
+    # lint 看到这个标记就不再对一遍（否则同一张图的诊断出现两次）。
+    project._assets_checked = True
     result.timings["parse"] = (time.perf_counter() - _t_parse) * 1000.0
     _t_render = time.perf_counter()
 
