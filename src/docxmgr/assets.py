@@ -143,32 +143,86 @@ def project_fonts(project) -> set[str]:
     }
 
 
+_GLOB_CACHE: dict[tuple[str, int, int], list] = {}
+
+
+def _attr_glob_to_regex(pattern: str) -> re.Pattern[str]:
+    """把 .gitattributes 的模式编译成正则，语义按 gitignore（gitattributes 沿用同一套）：
+
+    - 含 ``/``（开头或中间）→ 锚定到 .gitattributes 所在目录；不含 → 匹配任意层级的文件名
+    - ``*`` 不跨 ``/``；``?`` 匹配单个非 ``/`` 字符
+    - ``**/`` 匹配零或多层目录；``/**`` 结尾匹配里面的一切；``a/**/b`` 中间跨零或多层
+    - 前导 ``/`` 无意义（已有中间斜杠时）
+
+    以前只认 ``*.ext``、精确文件名、相对路径三种写法：``assets/gen/*.png``、``assets/**/*.png``、
+    ``big.*`` 全判成"未跟踪"，于是样例 .gitattributes 注释里推荐的带目录写法不生效，
+    缺图时 MISSING 会错误地说"拉取没有用"。
+    """
+    anchored = "/" in pattern
+    pat = pattern.lstrip("/")
+    out: list[str] = []
+    i = 0
+    n = len(pat)
+    while i < n:
+        c = pat[i]
+        if c == "*":
+            if pat.startswith("**/", i):
+                out.append("(?:[^/]+/)*")
+                i += 3
+            elif pat.startswith("/**", i) and i + 3 == n:
+                out.append("/.*")
+                i += 3
+            elif pat.startswith("**", i):
+                out.append(".*")  # 其它位置的 ** 当普通 * 处理（文档说"视为常规星号"）
+                i += 2
+            else:
+                out.append("[^/]*")
+                i += 1
+        elif c == "?":
+            out.append("[^/]")
+            i += 1
+        else:
+            out.append(re.escape(c))
+            i += 1
+    body = "".join(out)
+    return re.compile(("^" if anchored else "(?:^|.*/)") + body + r"\Z", re.I)
+
+
+def _lfs_patterns(ga: Path) -> list[re.Pattern[str]]:
+    """.gitattributes 里所有 filter=lfs 规则的模式，按文件（路径 + 大小 + mtime）缓存。"""
+    try:
+        st = ga.stat()
+        key = (str(ga), st.st_size, st.st_mtime_ns)
+    except OSError:
+        return []
+    cached = _GLOB_CACHE.get(key)
+    if cached is None:
+        try:
+            lines = ga.read_text(encoding="utf-8", errors="replace").splitlines()
+        except OSError:
+            return []
+        cached = []
+        for line in lines:
+            rule = line.split("#", 1)[0].strip()
+            if not rule or "filter=lfs" not in rule:
+                continue
+            cached.append(_attr_glob_to_regex(rule.split()[0]))
+        _GLOB_CACHE.clear()  # 只留当前这份：项目数有限，不值得做 LRU
+        _GLOB_CACHE[key] = cached
+    return cached
+
+
 def lfs_tracked(root: Path, path: Path) -> bool:
     """这个路径在项目里是否由 Git LFS 管：看 .gitattributes 里有没有盖到它的 filter=lfs 规则。
 
     只认项目自己声明的，不猜：没有 .gitattributes、或规则没盖到这个文件，就不建议 git lfs pull
-    （文件不在多半是漏加了，叫人去拉取是误导）。
+    （文件不在多半是漏加了，叫人去拉取是误导）。模式语义见 ``_attr_glob_to_regex``。
     """
     ga = root / ".gitattributes"
     if not ga.is_file():
         return False
-    try:
-        lines = ga.read_text(encoding="utf-8", errors="replace").splitlines()
-    except OSError:
-        return False
-    suffix = path.suffix.lower()
-    rel = _rel(path, root).lower()  # 相对项目根：.gitattributes 的路径规则是相对仓库根写的
-    name = path.name.lower()
-    for line in lines:
-        rule = line.split("#", 1)[0].strip()
-        if not rule or "filter=lfs" not in rule:
-            continue
-        pattern = rule.split()[0].lower()
-        if pattern.startswith("*.") and suffix == pattern[1:]:  # "*.png" → 比较后缀 ".png"
-            return True
-        if pattern in (name, rel) or rel.endswith("/" + pattern.lstrip("/")):
-            return True
-    return False
+    rel = _rel(path, root).replace("\\", "/")  # .gitattributes 的路径规则相对它所在目录
+    return any(rx.match(rel) for rx in _lfs_patterns(ga))
 
 
 @dataclass

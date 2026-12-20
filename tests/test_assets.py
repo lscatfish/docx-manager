@@ -563,7 +563,11 @@ def test_lfs_tracked_follows_gitattributes_pattern_rules(tmp_path: Path):
     assert rules("/assets/gen/*.png filter=lfs\n") is True  # 前导 / 与不写等效
     assert rules("assets/**/*.png filter=lfs\n") is True  # ** 跨目录
     assert rules("assets/** filter=lfs\n") is True  # 目录里的一切
-    assert rules("gen/*.png filter=lfs\n") is True  # 含 / 的模式相对根，但只在 gen/ 这一层
+    assert rules("gen/*.png filter=lfs\n") is False  # 含 / 的模式锚定到根：gen/ 得在根那一层
+    assert rules("assets/gen/** filter=lfs\n") is True  # 目录里的一切
+    assert rules("assets/**/big.png filter=lfs\n") is True  # 中间 ** 跨零或多层
+    assert rules("assets/gen/?.png filter=lfs\n") is False  # ? 只匹配单个字符，big.png 是 3 个
+    assert rules("assets/gen/b??.png filter=lfs\n") is True  # ? 匹配单个非 / 字符
     assert rules("big.png filter=lfs\n") is True  # 不含 /：任意层级
     assert rules("*.png filter=lfs\n") is True
     assert rules("big.* filter=lfs\n") is True  # 扩展名通配（以前不认）
