@@ -5,6 +5,27 @@
 
 ---
 
+## 2026-12-20 19:25 — survey-template 回收；**阶段 0 完成**（tag `stage-0`）
+
+**survey-template（402 行）要点**
+
+- 官方附件 2 **不是可用样式模板**：257 段中 244 段 Normal + 直接格式；18 个样式，标题 1–3 定义与实际格式不符且未使用；**无** Caption/TOC 1–3/heading 4/表格样式/公式样式；目录手敲 28 条、无 TOC 域；4 个页脚页码硬编码；题注无 SEQ；公式 0 个 OMML、14 个 OLE（Equation 3.0 已停用）。改自高校毕业设计模板（core.xml title 残留）。
+- 实测有效格式（§10.4）：A4；页边距 2.0 cm + **gutter 1.0 cm**（实际左缘 3 cm、版心 16.0 cm）；行距固定 20 pt；正文宋体/TNR 小四两端对齐首行 2 字符；章 黑体三号居中（"1  绪论"两空格）、二级 黑体小三、三级 黑体四号、四级 宋体小四加粗"1）"列表；目录 黑体 12 / 黑体 10.5 / 宋体 10.5；表题/图题/表内文字/参考文献/心得体会正文 宋体五号；参考文献悬挂 2 字符；页眉 宋体 9 pt + 0.75 pt 下边线；页码居中（前置罗马、正文阿拉伯）。
+- 真正的规范要求在 **45 个楷体批注文本框**里（页边距 20 mm、表头宋体五号居中、"有合计用四线表否则三线表"、"公式采用公式编辑器编辑"、"插图应为矢量图"…）；与模板实际有 14 处不一致（gutter、心得体会字号、标题样式、目录、页码…）。
+- GB/T 7714—2005 只在 TX#36 批注框（写作"7714-2005"）。第 6 号通知：**研究报告须 PDF 格式**，2026-12-30 24 时前官网提交；未规定文件名/页数/字体。
+
+**由此修订的决策**
+
+- ADR 004 修订：基准模板 = **声明式 `template.toml` → `docxmgr template build` 生成的样式完备 .docx**；参考文档用 `docxmgr template measure` 测量出有效格式并产出规格草稿；项目适配模板登记 `derived_from`（原件只读）。旧实现"打开官方模板后直接格式覆盖"的做法被否决。
+- 试点验收以 **Word 导出 PDF** 为准（交付物就是 PDF）。
+- `docs/rule-registry.md` 增 §2.12 TEMPLATE 落点表与 §2.13 TEXT 来源对照；`docs/stage-0/README.md` 补 §0 TL;DR、E27/E28、§9 技术验证清单。
+
+**阶段 0 过关证据**：`docs/stage-0/README.md` + 六份 survey + `survey-standards.md` + `docs/rule-registry.md` + ADR 000–006 + `docs/open-questions.md`（Q01–Q16）。全部子代理产出均经我抽查核对（≥3 处/份）。
+
+**下一步：阶段 1**（独立包与规范骨架）——按任务树顺序：s1-bootstrap（已基本就绪）→ s1-cli → s1-manifest/profile schema → s1-scaffold → 合成模板 → zh/en profile → markdown-spec → authoring-guide → error-codes → fixtures → 样例 A/B 骨架 → 测试/CI → 文档收口。子代理并发 ≤ 3。
+
+---
+
 ## 2026-12-20 19:05 — survey-outline 回收；真实语料公式全量验证
 
 **survey-outline（287 行）抽查**：第4章:61-68、第2章:44-51、100-107 与 survey 一致。证据行 E24–E26 + 关键实例表已写入 stage-0 README；ADR 002 补了"历史拼法兼容映射"（17 条）与语法增补（图组 `: 总题`、`[@eq:id@b]` 子式/子图引用、`sub` 多行子式、`####` 不编号四级标题、表内 `<br>`、引用块/`verbatim` 角色、LF 统一）。

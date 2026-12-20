@@ -179,6 +179,50 @@
 
 `REVIEW/BASELINE-MISMATCH`、`REVIEW/ANCHOR-MISSING`、`REVIEW/ANCHOR-SHIFTED`、`REVIEW/UNPARSED-REVISION`、`REVIEW/CONFLICT`、`REVIEW/COMMENT-NOT-APPLIED`、`REVIEW/FORMAT-ONLY-REVISION`、`REVIEW/VERSION-UNKNOWN`。
 
+### 2.12 TEMPLATE——官方交付模板约束（DigitalTwin 附件 2；**只存在于项目层**，核心无任何一条内置）
+
+> 来源：`docs/stage-0/survey-template.md`（TX#n = 模板批注文本框编号；P#n = 段落序号）与 `survey-specs.md` SPEC-001～160。下表只登记"通用机制 × 项目参数"的落点；具体数值属 DigitalTwin 试点 profile。
+
+| 要求（短引） | 证据 | 类别 | 在 docxmgr 中的落点 |
+|---|---|---|---|
+| "全部页边距：左20mm，右20mm，上20mm，下20mm" | TX 批注；模板实测另有 gutter 1 cm（不一致 #1） | TEMPLATE | `template.toml [page] margin_mm/gutter_mm`；`DOCX/PAGE-SETUP` 核对 |
+| 纸张 A4 | `w:pgSz w=11906 h=16838` | TEMPLATE | `[page] size = "A4"` |
+| "全篇正文，宋体小四号"、"行距固定值 20 磅" | TX；P100 等 `line=400 exact` | TEMPLATE | `[styles.body]`：宋体/TNR 12 pt、固定 20 pt、两端对齐、首行 2 字符 |
+| 章三号黑体居中；二级小三黑体；三级四号黑体；四级小四宋体加粗 | TX；P97–P111 | TEMPLATE | `heading.1`–`heading.4` 样式定义；旧实现里"章号后两空格"由编号 pattern `{n}  {title}` 表达 |
+| 摘要约 400 汉字、关键词 3～5 个 | TX；格式:43/51 | TEMPLATE | 角色 `abstract` 的 `word_count_hint`、`keywords_range`（lint warn） |
+| 目录：一级黑体小四 / 二级黑体五号 / 三级宋体五号，到三级 | TX；P61–P88 | TEMPLATE | `toc.1`–`toc.3` 样式 + `roles.toc.levels = 3` |
+| "表头宋体五号，居中；Times New Roman五号；表前空一行" | TX#26/#27/#25 | TEMPLATE | `table.text` 样式；`[layout.table] space_before_pt = 20`（用段前距，不用空段） |
+| "有合计时用四线表，其他情况用三线表" | TX#28 | TEMPLATE | `[layout.table] borders`：三线 1.5/0.75/1.5 pt（旧实现取值）；合计行规则 `[layout.table.total_row]`（关键字"合计"）→ 项层配置 |
+| 表线 0.5 pt（模板样例）vs 1.5/0.75 pt（旧实现/团队） | 模板 §8；T:3-4；C-11 | TEMPLATE vs TEAM 冲突 | 列出不挑边：试点 profile 显式选 1.5/0.75 并注明依据（旧实现已连续多版使用） |
+| "公式采用公式编辑器编辑"；编号"（3.8）"全角括号 | TX#24；P137 | TEMPLATE | OMML 原生公式（ADR 003）；`[numbering.equations] pattern = "（{ch}.{n}）"` |
+| "注：插图应为矢量图"；照片 jpg/tiff 且 >1024×768 | TX#29；P146 | TEMPLATE | `[assets.svg] policy`；`ASSET/LOW-RESOLUTION` 阈值 |
+| 图题在图下、表题在表上，宋体五号居中，题注内不空格 | 模板 §7；用语:181/186 | TEMPLATE | `caption_position`；`figure.caption`/`table.caption` 样式；`TEXT/CAPTION-SPACING` |
+| 题注分隔符 `图4.6`（点号）vs `图4-6`（连字符，规范文档） | C-01；page_audit.py:258 | TEMPLATE（模板原件点号） | `[numbering.figures] pattern = "图{ch}.{n}"` |
+| 页眉：大赛全称 + 右侧节名，下横线；页码居中；前置罗马、正文阿拉伯 | header1–8、footer3/4 | TEMPLATE | `template.toml [header]/[footer]`；`roles.*.page_numbering` |
+| 参考文献 GB/T 7714—2005、顺序编码制、宋体五号、悬挂 2 字符 | TX#36；P172–P190；格式:141-142 | TEMPLATE（版本依据附件） | `citation_style = "gbt-7714-2005-numeric"`；`bibliography` 样式 |
+| 整体顺序：封面→摘要→目录→各章→参考文献→心得体会→附录 | 格式:181-193 | TEMPLATE | 清单 `[[parts]]` 顺序；`心得体会` 是项目自定义角色 |
+| 封面：赛事名、"第一项任务研究报告"、作品名称/参赛队员/指导教师/学校下划线、日期 | P0–P27；格式:24-33 | TEMPLATE | `roles.cover` + `[meta]` 字段；样式 `cover.*` |
+| 交付：PDF 格式；2026-12-30 24 时前官网提交 | 第 6 号通知 P19/P25 | TEMPLATE（交付） | `build --pdf`（Word 后端）；`verify --require pdf:word` |
+
+### 2.13 TEXT 规则来源对照（DigitalTwin 规范文档 → 基线 profile 默认）
+
+| 规则 ID | 在 DigitalTwin 的出处 | 类别 | 基线 profile 是否默认开启 |
+|---|---|---|---|
+| `TEXT/QUOTE-STRAIGHT` | 用语:170/233（弯引号，禁直角引号） | TEAM（援引 GB/T 15834，条款未核） | 开（中文句境） |
+| `TEXT/SPACE-ZH-EN` | 用语:185；build_docx.py:670-672 | TEAM（同上） | 开 |
+| `TEXT/SPACE-UNIT` | 用语:185；build_docx.py:673 单位表；test_clean_spaces.py:82-86 | TEAM + GB 3100（未核） | 开；单位表来自 profile |
+| `TEXT/PUNCT-FULLWIDTH` | 用语:231；参考文献条目豁免（verify_spaces.py:16,67-69） | TEAM | 开；**文献条目、行内代码、公式、URL 豁免** |
+| `TEXT/RANGE-TILDE`、`TEXT/ELLIPSIS`、`TEXT/DASH` | test_clean_spaces.py:49/52 | TEAM（仅旧实现可循） | 开（可 `--fix`） |
+| `TEXT/NUMBER-GROUPING` | **任务书 §4**（DigitalTwin 仅有"千位分隔统一"五字：用语:146） | TEAM（用户要求） | 开；排除范围 profile 参数 |
+| `TEXT/TERM-FORBIDDEN`、`TEXT/TERM-CONSISTENT` | 用语:105-107/227/232；report_source.py:69-70 | TEAM（项目词表） | 关；由项目开启 |
+| `TEXT/ABBREV-FIRST-USE` | 用语:228；report_source.py:49-68 | TEAM（项目词表） | 关；由项目开启 |
+| `TEXT/PERSON` | page_audit.py:249（禁"课题组"）；基线:11（用"我们"）——口径曾反转 | TEAM（项目） | 关；由项目开启 |
+| `TEXT/VAGUE-WORDS`、`TEXT/EMPTY-PHRASE`、`TEXT/GPT-TICS`、`TEXT/NOT-BUT-PATTERN` | 用语:76/86/138/156 | TEAM（项目） | 关；由项目开启，warn |
+| `TEXT/PLACEHOLDER-NUMBER`（"图 2-X"） | 用语:56/60/64 | TEAM | 开（占位编号不应出现在任何成稿） |
+| `TEXT/INTERNAL-IDENTIFIER`（`brush_roller` 等） | 用语:14 | TEAM（项目） | 关 |
+| `TEXT/PARA-LENGTH`（段均 70～90、最长 220） | 基线:24 | TEAM | 关，info |
+| `TEXT/REVIEW-ONLY`（每句有依据、数字标来源、先述趋势再解释、先整机再局部） | 用语:7/26-27/52/129；基线:15；任务书 §4 | TEAM（C 类仅人工） | info 级审阅意见，不判错 |
+
 ## 3. 冲突如何决议
 
 1. **TOOL 类**规则保护内容完整性，任何层都不能关闭或降到 info 以下。

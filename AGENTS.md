@@ -81,6 +81,11 @@ D:\code\docx-manager
 | Markdown 方言 | CommonMark + 受限扩展（表格、front matter、数学、属性），AST 检查，正则只查词法 | 待阶段 0 勘察后定 |
 | 配置格式 | TOML（stdlib `tomllib` 读；schema 用随包 JSON Schema 版本化） | 无 YAML 缩进坑 |
 | 渲染后端 | Word COM（Windows，可选）/ LibreOffice headless（可选，标注） | 缺后端时明确告知未验 |
+| 排版基准模板 | **声明式 `template.toml` → `docxmgr template build` 生成样式完备 .docx**；参考文档用 `docxmgr template measure` 测量后定稿规格（ADR 004，2026-12-20 修订） | 官方附件 2 是 95% 直接格式、无 Caption/TOC 样式，不能当母版 |
+| 公式 | latex2mathml → MathML → Office `MML2OMML.XSL`（首选）/ pandoc 批量（兜底）；无后端即构建失败（ADR 003） | 真实语料 223/223 验证通过 |
+| 原生 SVG | python-docx 直接写 `asvg:svgBlip` + PNG 后备，不需要 COM；转换器 resvg-py（可选 extra） | 已验证 Word 渲染为矢量 |
+| 诊断/退出码 | `AREA/NAME` 规则 ID；级别 error/warn/info；退出码 0/1/2/3/4/5（ADR 006） | |
+| 阶段 0 结论 | 见 `docs/stage-0/README.md`（TL;DR、证据表 E01–E28、流程、痛点） | tag `stage-0` |
 
 ## 6. 常用命令
 
