@@ -62,8 +62,23 @@ def docx_to_pdf(docx: Path, pdf: Path, *, backend: str = "auto", update_fields: 
                 raise RenderBackendError(f"未知渲染后端 {b!r}")
             return b
         except Exception as exc:
-            errors.append(f"{b}: {type(exc).__name__}: {exc}")
+            errors.append(f"{b}: {_describe_backend_exc(b, exc)}")
     raise RenderBackendError("无可用渲染后端。" + "；".join(errors))
+
+
+_MISSING_DEPS = {
+    # 后端 → (缺失的模块, 该装的)：只装 wheel 的用户看不出 win32com 属于哪个 extra
+    "word": {"win32com": "docx-manager[word]（pywin32，仅 Windows）"},
+    "libreoffice": {},
+}
+
+
+def _describe_backend_exc(backend: str, exc: Exception) -> str:
+    if isinstance(exc, ModuleNotFoundError):
+        hint = _MISSING_DEPS.get(backend, {}).get((exc.name or "").split(".")[0])
+        if hint:
+            return f"缺少可选依赖 {exc.name}：安装 {hint}"
+    return f"{type(exc).__name__}: {exc}"
 
 
 def _word_docx_to_pdf(

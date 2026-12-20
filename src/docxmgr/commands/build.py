@@ -7,11 +7,12 @@ import sys
 from pathlib import Path
 
 from ..commands import note, resolve_path
-from ..diagnostics import Collector, emit
+from ..diagnostics import Collector, Diagnostic, Location, emit
 from ..exitcodes import CONFIG, DIAGNOSTICS, ENVIRONMENT, INTERNAL, OK, USAGE
 from ..project import load_project
 from ..render.backend import RenderBackendError
 from ..render.document import BuildResult, build_project
+from ..rules import get
 from ..timing import format_stages, report
 
 
@@ -68,6 +69,24 @@ def run(ns: argparse.Namespace) -> int:
         print(f"错误：{exc}", file=sys.stderr)
         return ENVIRONMENT
 
+    # 用户明确要了 PDF 却没出（无渲染后端）：要求的产物未交付，按 ADR 006 退出 1 而非 0。
+    # 原因要带出来：以前只说"PDF 未生成"，而后端给的原因（Word 没装 / COM 启动失败 / LibreOffice 不在）
+    # 躺在 result.unverified 里只在成功分支才打印——全新环境里只装 wheel 跑 --pdf 时撞到，看不出为什么。
+    pdf_missing = ns.pdf and result.pdf_path is None
+    if pdf_missing:
+        why = (
+            "；".join(u for u in result.unverified if u.startswith("PDF 渲染"))
+            or "渲染后端未给出原因"
+        )
+        c.add(
+            Diagnostic(
+                "BUILD/PDF-FAILED",
+                get("BUILD/PDF-FAILED").default,
+                f"要求了 --pdf 但 PDF 未生成：{why}",
+                expected="安装 Word（Windows）或 LibreOffice 并在 PATH 里；或 --backend 指定",
+                location=Location(part="<environment>"),
+            )
+        )
     emit(
         c,
         fmt=ns.format,
@@ -82,8 +101,6 @@ def run(ns: argparse.Namespace) -> int:
             ),  # 解析/素材/生成/写出 五段 + total（验收在 verify 命令）
         },
     )
-    # 用户明确要了 PDF 却没出（无渲染后端）：要求的产物未交付，按 ADR 006 退出 1 而非 0
-    pdf_missing = ns.pdf and result.pdf_path is None
     failed = c.has_error or (ns.strict and c.has_warn) or pdf_missing
     if ns.format == "text":
         not_written = result.docx_path is None
@@ -98,6 +115,8 @@ def run(ns: argparse.Namespace) -> int:
                 else "构建完成，但"
             )
             print(f"{head}{reason}。", file=sys.stderr)
+            for u in result.unverified:
+                print(f"  原因：{u}", file=sys.stderr)
         else:
             note(
                 ns,

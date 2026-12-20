@@ -603,6 +603,12 @@ for rid, title, desc, kw in _rows(
             "PDF 级检查未执行（缺渲染后端或未要求）——诚实标注",
             {"default": Severity.WARN},
         ),
+        (
+            "BUILD/PDF-FAILED",
+            "PDF 导出失败",
+            "要求了 --pdf 但渲染后端没出 PDF（Word / LibreOffice 缺失或启动失败）；消息带后端给的原因",
+            {"default": Severity.ERROR},
+        ),
     ]
 ):
     _r(rid, title, desc, **kw)
@@ -721,6 +727,7 @@ ACTIVE_NOW = {
     "BIB/BAD-TYPE",
     "BIB/DUP-KEY",
     "BIB/UNKNOWN-KEY",
+    "BUILD/PDF-FAILED",
     "CFG/PART-SOURCE-MISSING",
     "CFG/UNKNOWN-RENDERER",
     "DOCX/STYLE-MISSING",
