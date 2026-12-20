@@ -5,6 +5,62 @@
 
 ---
 
+## 2026-12-21 02:05 — 阶段 4：14 条缺陷全部修完（含 ADR 抓到的三条"假绿"）；ADR 008 收口
+
+**提交链**（接 00:35 节的 `9d7f718`）：`1efa98c` H9 → `3855f7c` gitattributes 模式 → `97ee4ae` 去重 →
+`5e745db` dpi 阈值 → `fe027fd` need_pull + 大小单位 → `ce66d6f` 退出码 + `--part` → `45e110a` 模板指针崩溃 →
+`6e02f26` Markdown 宽度 → `da61884` 输出成形 → `5c3d887` embed / fallback → `a37131a` 嵌套规则 →
+`bad061c` 三条假绿 + off-by-one → `0f17acd` ADR 008 收口。13 个提交。
+测试 **228 passed**（普通；00:35 时 201）+ 4（Word）；规则 **157 / 114 active / 43 planned**；ruff 干净；
+两样例 lint 0 诊断。`tests/test_assets.py` 从 22 条到 49 条，**每一道守门都反向验证过**（撤掉修复 → 对应测试变红 → 字节还原）。
+
+### 14 条缺陷与修法
+
+| # | 缺陷（全部实测复现） | 修法 | 提交 |
+|---|---|---|---|
+| 1 | **H9**：build 遇指针图报 error 退出 1，却覆盖了 `build/` 里的好产物 | 有 error 不写出、`docx_path=None`、stderr 说"未构建"；`--keep-going` 才写出；`verify --build` 不认证旧产物 | `1efa98c` |
+| 2 | `lfs_tracked` 不认带目录的模式（样例注释推荐的正是这种写法） | 按 gitignore 语义编译正则（`/` 锚定根、`*` 不跨 `/`、`**`、`/**`） | `3855f7c` |
+| 3 | 同一文件多处引用，`LFS-POINTER` / `MISSING` 逐条重复报 | 每文件报一次，位置取首处，"另在 N 处引用" | `97ee4ae` |
+| 4 | `raster_min_dpi` 没被读，阈值是常量 | 从 profile `[assets.raster] min_dpi` 读（默认 150） | `5e745db` |
+| 5 | `deps` 的 `need_pull` 不收"缺失但在 LFS 规则里"；`9993 B` 显示 0.0 MB | `AssetFact.lfs_tracked` 记事实；`_human_size` 自适应单位 | `fe027fd` |
+| 6 | `assets check` 配置错退出 1（应 3）；`--part` 下把别的部件在用的图报成 UNUSED；`--part toc` 提示误导 | 配置 error 一律 3；`--part` 下不判 UNUSED 并明说；按 id 或 role 匹配 | `ce66d6f` |
+| 7 | 基准模板是 LFS 指针 → **`lint` 崩溃退出 5**（`zipfile.BadZipFile` 不是 `OSError`）；build 说"母版被替换" | 新规则 `CFG/TEMPLATE-LFS-POINTER`，带 `git lfs pull --include="templates/base.docx"` | `45e110a` |
+| 8 | `LOW-RESOLUTION` 只认清单 `width_mm`，不认 Markdown 的 `{width=…}` | 按引用处判，Markdown 宽度优先 | `6e02f26` |
+| 9 | 三个子命令 JSON 逐字相同；`--quiet` 把 list / deps 结果压空；`--format github` 为空 | 各自成形状；结果行用 `print`；github 下退回文本 | `da61884` |
+| 10 | 清单 `embed="png"` 仍原生嵌 SVG；`fallback` 只校验不生效 | 渲染层读清单：`embed`、`fallback`（项目审过的 PNG 后备，不自动转） | `5c3d887` |
+| 11 | `lfs_tracked` 不认子目录 `.gitattributes`、不认 `-filter` | 按"根 → 文件所在目录"拼接，最后一个匹配的说了算 | `a37131a` |
+| 12 | **假绿 O1**：`path_base="root"` 时对账层按根解析、渲染层按 `.md` 目录解析——**lint / build 退出 0，DOCX 里一张图都没有**（实测 4 → 0） | 两层共用 `src_to_path` | `bad061c` |
+| 13 | **假绿 O2**：`x.gif` 实为 PNG → 对账层不报、渲染层按扩展名跳过，图丢了退出 0 | 对账层报 `UNSUPPORTED-FORMAT`，带"把扩展名改成 .png" | `bad061c` |
+| 14 | **假绿 O3**：含脚本的 SVG，`lint` / `assets check` 退出 0 | SVG 安全 / 外链判定移到对账层；渲染层只拒绝嵌入 | `bad061c` |
+| + | 上一条的 off-by-one：文件**所在目录**的 `.gitattributes` 从没被查（s4-lfs-docs2 发现） | 循环后补查 `d` | `bad061c` |
+
+### ADR 008 收口（`0f17acd`）
+
+ADR 是 `s4-adr` 被限流打断前写的，16 条开放问题里 O1–O3 是假绿——**它在 00:35 之前就写好了，我却整整一轮没读到**。
+教训：子代理交回的文件要**立刻**读"风险 / 开放问题"那一节，不能只看它的摘要。逐条复核：9 条已修、
+O14 部分处理、6 条仍开放 → `docs/open-questions.md` 新增 Q17–Q23。
+
+### 这一段摔的跤（都已写进 AGENTS §6 或值得写）
+
+- **Python 3.14 允许无括号的异常元组**（`except A, B:`）：ruff UP041 去掉了括号，我以为是语法错误，
+  文件却一直能导入。用 `compile()` 实测后才确认。真正的问题只有一个：`BadZipFile` 不在元组里。
+- **补丁脚本的占位符不能含被替换的子串**：用 `KEEPNOTE + 原句` 保护提示行，原句里就有 `note(ns, `，
+  照样被换成 `print(`。断言拦住了，文件没写坏。
+- **凭印象写数字**：测试条数写成 46（实为 49）、锚点少写 `| None`。执行前数一遍。
+- **同一个文件里定义两个同名辅助函数**（`_svg_project`），后一个静默覆盖前一个。
+- **测试夹具本身不够分辨率**：300×200 px @100 mm 约 76 dpi，一直不够，只是以前没查。
+- **复现脚本先要自检**：O1 第一次复现"不成立"，是我把 `document.toml` 改出了语法错（`path_base` 出现两次）。
+- **grep 正则不能含 `\n`**——又犯了两次。
+- **子代理报告的缺陷先自己复现**：这次三条（模板指针崩溃、嵌套规则、off-by-one）全部属实，但
+  其中一条的"当前行为"已因别的修复而变（`assets check` 不再崩，是 `lint` 崩）——复现让修法更准。
+
+### 下一步
+
+1. 等 `s4-lfs-docs2` 对着 `0f17acd` 重跑受影响的转录（已通知）。
+2. `docs/cli.md` §12 删掉"已知缺陷（待修）"（H9 已修）；`README.md` 的 `201 passed` 刷新为 228。
+3. `docs/stage-4/README.md` 定稿：§7 已知限制里 H9 / gitattributes / 去重三条已修要改；规则数 157 / 114 / 43；测试 228。
+4. 提交 → **tag `stage-4`** → `s4-*` 全部划 done → `timeline_pull` 进阶段 5。
+
 ## 2026-12-21 00:35 — 阶段 4 代码全部完成；两条待改缺陷；两次"测量错误"的教训
 
 **提交链**（`stage-3` 之后）：`9f834b5`（三方对账 + LFS 指针四样信息 + 最小补拉）→ `769041e`（`assets list / check / deps`
@@ -690,5 +746,4 @@ API：`resvg_py.svg_to_bytes(svg_string=…, width=1200, background=None, skip_s
 | s0-verify | tools/report/verify/*、git 历史 | docs/stage-0/survey-verify.md |
 
 **下一步**：汇总六份 survey → 写 `docs/stage-0/README.md`（证据表）、`docs/rule-registry.md`（草表）、`docs/decisions/00x-*.md`、里程碑；抽查子代理证据后提交；关闭阶段 0，进入阶段 1。
-
 

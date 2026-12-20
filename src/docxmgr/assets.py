@@ -716,7 +716,7 @@ def _check_resolution(
         w_src = " Markdown 的 width"
         if w_attr is None:
             w_attr = e.width_mm if e is not None else None
-        w_src = " 清单的 width_mm"
+            w_src = " 清单的 width_mm"
         if not w_attr:
             continue
         try:

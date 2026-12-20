@@ -976,7 +976,28 @@ def test_low_resolution_uses_width_from_markdown_attribute(tmp_path: Path, capsy
     ), lows
     assert any(":9 " in ln and "fig-b" in ln and "100 mm" in ln for ln in lows), lows
     assert not any(":5 " in ln for ln in lows), "40 mm 那处够用，不该报"
-    assert "Markdown" in lows[0] or "width" in lows[0], lows  # 说明宽度来自哪里
+    # 归因要说对：这两处的宽度都来自 Markdown 的 {width=…}（清单没给 a 登记 width_mm；
+    # 给 b 登记了 50 但 Markdown 写了 100，以 Markdown 为准）。以前这条断言写成
+    # "Markdown" in … or "width" in …，永远为真——加空格的那次改动把归因改坏了它都没红。
+    for ln in lows:
+        assert "显示宽度来自 Markdown 的 width" in ln, ln
+    assert not any("清单的 width_mm" in ln for ln in lows), lows
+    # 对照：Markdown 没写宽度、只有清单登记了 width_mm 时，归因才是清单
+    (root / "assets.toml").write_text(
+        'schema_version = 1\n\n[[assets]]\nid = "fig-b"\npath = "assets/b.png"\nlicense = "proprietary"\n'
+        'width_mm = "100"\n',  # 300 px @100 mm ≈ 76 dpi：不够（50 mm 时约 152 dpi，刚好够）
+        encoding="utf-8",
+        newline="\n",
+    )
+    (root / "body" / "01_overview.md").write_text(
+        "# 概述 {#sec:a}\n\n## 背景 {#sec:b}\n\n![乙](../assets/b.png){#fig:b}\n",
+        encoding="utf-8",
+        newline="\n",
+    )
+    assert _run(["-C", str(root), "lint"]) == 0
+    out = capsys.readouterr().out
+    (low,) = [ln for ln in out.splitlines() if "ASSET/LOW-RESOLUTION" in ln]
+    assert "100 mm" in low and "显示宽度来自 清单的 width_mm" in low, low
 
 
 def _ptr_project(tmp_path: Path) -> Path:
