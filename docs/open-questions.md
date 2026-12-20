@@ -28,3 +28,4 @@
 | Q21 | 清单 schema 层诊断（`CFG/SCHEMA`）的位置用**绝对路径**，语义层用相对名 `assets.toml`——同一文件两种写法；绝对路径让输出依赖机器，不利于金样比对（ADR 008 O15） | 未改。拟：schema 层也改成相对项目根 | [ ] |
 | Q22 | `.gitattributes` 的模式解析不认宏属性 `[attr]lfs`、否定行 `!path`、反斜杠转义与字符类 `[...]` 的完整语义（ADR 008 O5 的剩余部分） | 带目录、`**`、`-filter` 取消、嵌套目录都已按 git 语义实现；剩下这几种少见写法不认。是否改用 `git check-attr`（要起子进程、要求目录是 git 仓库）另议 | [ ] |
 | Q23 | 文本格式里 `LFS-POINTER` / `TEMPLATE-LFS-POINTER` 的建议文本仍带一段定位用的 oid 注释（`（oid sha256:…）`），整行复制去执行会带上多余参数（ADR 008 O14） | `deps --format json` 的 `pull_command` 是干净的。待定：建议文本是否完全不带注释 | [ ] |
+| Q24 | `--quiet` 会把 `assets check --markdown-only` 的提醒行（"仅看 Markdown：不检查文件是否存在…"）压掉，只剩一行看似通过的 `0 error, 0 warn, 0 info`——脚本里这么搭会把"没检查"误读成"通过"（`docs/assets-and-lfs.md` §10.1 L9） | 未改：`--quiet` 按设计压提示行，而这句恰好是唯一说明"这次没检查"的。保守选择是文档写明规避（脚本里不要对 `--markdown-only` 用 `--quiet`，判断用 JSON 的 `markdown_only` 字段）。待定：这句是否应升级为"结果"不受 `--quiet` 压 | [ ] |
