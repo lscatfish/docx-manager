@@ -348,11 +348,25 @@ def check_assets(project, docs: list[tuple[object, object]], c: Collector) -> As
                 )
                 continue
             rel = _rel(p, root)
-            fact = fact_for(p, rel)
+            fact_for(p, rel)
             report.used_by.setdefault(rel, []).append((fig.src.file, fig.src.line_start))
-            _check_fact(
-                fact, c, loc, root=root, manifest_name=manifest_name, line_of=line_of, fonts=fonts
-            )
+
+    # ---- 1b. 每个文件报一次（不是每个引用处报一次）----
+    # 同一个 LFS 指针被 3 处引用时以前报 3 条一模一样的 LFS-POINTER，每条建议同一条 pull 命令：
+    # 用户拉一次就全解决，却要读三遍。位置取首处，消息里注明另在几处。
+    # 完整的引用处清单仍可查：assets list / assets deps 按引用处逐行列。
+    for rel in sorted(report.used_by):
+        first_file, first_line = min(report.used_by[rel], key=lambda t: (t[0], t[1]))
+        _check_fact(
+            report.facts[rel],
+            c,
+            Location(file=first_file, line=first_line),
+            root=root,
+            manifest_name=manifest_name,
+            line_of=line_of,
+            fonts=fonts,
+            other_refs=len(report.used_by[rel]) - 1,
+        )
 
     # ---- 2. 清单自身：没用到的、没声明许可的 ----
     if am is not None:
@@ -371,6 +385,11 @@ def check_assets(project, docs: list[tuple[object, object]], c: Collector) -> As
                     )
                 )
     return report
+
+
+def _also(n: int) -> str:
+    """同一文件另在几处被引用（首处已在 location 里）。"""
+    return f"，另在 {n} 处引用" if n else ""
 
 
 def _aid(e: AssetEntry | None) -> str:
@@ -392,6 +411,7 @@ def _check_fact(
     manifest_name: str,
     line_of: dict[str, int],
     fonts: set[str],
+    other_refs: int = 0,
 ) -> None:
     """对一张被引用的图逐条核对。顺序：先"有没有本体"，再"本体对不对"。"""
     e = f.entry
@@ -406,7 +426,7 @@ def _check_fact(
             Diagnostic(
                 "ASSET/MISSING",
                 get("ASSET/MISSING").default,
-                f"图片文件不存在：{f.path}{_aid(e)}",
+                f"图片文件不存在：{f.path}{_aid(e)}{_also(other_refs)}",
                 expected=f"存在 {f.path}",
                 suggestion=hint,
                 location=loc,
@@ -421,7 +441,7 @@ def _check_fact(
             Diagnostic(
                 "ASSET/LFS-POINTER",
                 get("ASSET/LFS-POINTER").default,
-                f"文件是 Git LFS 指针而非本体：{f.path}{_aid(e)}，预期 {expect}{size}",
+                f"文件是 Git LFS 指针而非本体：{f.path}{_aid(e)}，预期 {expect}{size}{_also(other_refs)}",
                 expected="真实图片内容（二进制）",
                 suggestion=_pull_hint(f),
                 location=loc,
