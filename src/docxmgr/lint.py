@@ -302,7 +302,56 @@ PLACEHOLDER = re.compile(r"待写|待补|TODO|TBD|XXX|\[?\d+-[Xx]\]?|(?:图|表)
 
 # ---- 机械性 TEXT 规则（来源：阶段 0 E15 旧实现 clean_spaces() 的 17 条主规则；见 docs/stage-0/survey-build.md §6）----
 # 全部"只报告"；--fix 只做确定性子集（见 commands/lint.py FIXES）。
-DASH_SINGLE = re.compile(r"(?<!—)—(?!—)")  # 中文破折号应为"——"
+# 中文破折号应为"——"。一字线"—"作连接号是合法的（GB/T 15834—2011）：范围号"2012—2023年"、相关项
+# "比例—积分"、表格里表示"无"。破折号的语境是解释说明，两侧有停顿——所以：两侧都紧贴非标点字符的不报
+# （代价：把破折号误写成紧贴的一字线"这个设计—而不是那个—才对"会漏报；但反过来把连接号"改对"成"——"
+# 是写坏稿子，宁可漏报）。任一侧是标点 / 空白 / 行首尾才报。
+# 以前 (?<!—)—(?!—) 把全部一字线都报，且规则 fixable——--fix 会把 "2012—2023" 改成 "2012——2023"
+# （真实项目 7 条全是误报）。一个正则写不清"任一侧是停顿"，用函数逐个看。
+_PUNCT = set("，。、；：！？（）()「」『』“”\"'《》〈〉【】…-|*#>[]")
+EM_DASH = "—"
+_SEV_RANK = {Severity.INFO: 0, Severity.WARN: 1, Severity.ERROR: 2}
+
+
+def find_single_dash(t: str) -> tuple[re.Match, bool] | None:
+    """返回 (单个 —, 是否破折号语境)；没有返回 None。
+
+    破折号语境（True）：两侧至少一侧是停顿（标点 / 空白 / 行首尾）——error。
+    紧贴的一字线（False）：多半是连接号（比例—积分），也可能把破折号写错了（他说—好—的）——机械分不清，
+    降为 warn 让人看，不自动改。数字—数字（2012—2023 年）是范围号、表格里独占一格是"无"（GB/T 1.1）：都不算。
+    "——" 的成员不算。
+    """
+    for i, ch in enumerate(t):
+        if ch != EM_DASH:
+            continue
+        prev = t[i - 1] if i > 0 else ""
+        nxt = t[i + 1] if i + 1 < len(t) else ""
+        if prev == EM_DASH or nxt == EM_DASH:
+            continue  # "——" 的成员
+        if _is_empty_cell(t, i):
+            continue  # 表格里表示"无"
+        if prev.isdigit() and nxt.isdigit():
+            continue  # 范围号
+        m = re.match(r"—", t[i : i + 1])
+        return (m, True) if (_is_pause(prev) or _is_pause(nxt)) else (m, False)
+    return None
+
+
+def _is_empty_cell(t: str, i: int) -> bool:
+    """t[i] 是 "—"，且它独占一个表格单元格（前后只有空白和竖线）。"""
+    j = i
+    while j > 0 and t[j - 1].isspace():
+        j -= 1
+    k = i + 1
+    while k < len(t) and t[k].isspace():
+        k += 1
+    return (j == 0 or t[j - 1] == "|") and (k == len(t) or t[k] == "|")
+
+
+def _is_pause(ch: str) -> bool:
+    return ch == "" or ch.isspace() or ch in _PUNCT
+
+
 ELLIPSIS_DOTS = re.compile(r"(?<!\.)\.{3}(?!\.)|。{2,}")  # 中文省略号应为"……"
 RANGE_HYPHEN = re.compile(
     r"(?<![A-Za-z0-9.,/-])\d[\d,.]*\s?[-–]\s?\d[\d,.]*\s?(?:mm|cm|m|kg|g|N|kN|V|mV|A|mA|W|kW|s|ms|min|h|Hz|kHz|MHz|GHz|°C|℃|K|Pa|kPa|MPa|bar|rad|%)(?![A-Za-z0-9-])"
@@ -326,8 +375,20 @@ def _text_mechanics(ctx: LintContext, doc: Document, b: Block, n: Text) -> None:
     text_cfg = ctx.profile_data.get("text", {})
     units = set(text_cfg.get("units", []))
 
-    def hit(rid: str, m: re.Match, msg: str, *, expected=None, suggestion=None):
+    def hit(
+        rid: str,
+        m: re.Match,
+        msg: str,
+        *,
+        expected=None,
+        suggestion=None,
+        cap: Severity | None = None,
+    ):
         if lvl := ctx.active(rid):
+            # cap：这类命中最多只到 cap（如紧贴的一字线可能是连接号——降为 warn 让人看，不当 error 阻断构建）；
+            # 用户显式设得更低（info / off）则尊重
+            if cap is not None and _SEV_RANK[lvl] > _SEV_RANK[cap]:
+                lvl = cap
             ctx.collector.add(
                 Diagnostic(
                     rid,
@@ -340,8 +401,19 @@ def _text_mechanics(ctx: LintContext, doc: Document, b: Block, n: Text) -> None:
                 )
             )
 
-    if m := DASH_SINGLE.search(t):
-        hit("TEXT/DASH", m, "中文破折号应为两个", expected="——", suggestion="把单个 — 改为 ——")
+    if (d := find_single_dash(t)) is not None:
+        m, is_break = d
+        if is_break:
+            hit("TEXT/DASH", m, "中文破折号应为两个", expected="——", suggestion="把单个 — 改为 ——")
+        else:
+            hit(
+                "TEXT/DASH",
+                m,
+                "单个 — 两侧紧贴文字：若是破折号应为两个，若是连接号（比例—积分）则不用改",
+                expected="—— 或保留",
+                suggestion="人判断；不要自动改（会把连接号改错）",
+                cap=Severity.WARN,
+            )
     if m := ELLIPSIS_DOTS.search(t):
         hit(
             "TEXT/ELLIPSIS",
