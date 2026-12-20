@@ -26,7 +26,7 @@ from .model import (
     Heading,
     Table,
     XRef,
-    iter_inlines,
+    iter_inlines_with_block,
 )
 
 SUB_LETTERS = "abcdefghijklmnopqrstuvwxyz"
@@ -313,9 +313,10 @@ def number_project(
     # 第二遍：解析交叉引用
     xref_cfg = profile.data.get("xref", {})
     for _part, doc in parts:
-        for inl in iter_inlines(doc.blocks):
+        for inl, src in iter_inlines_with_block(doc.blocks):
             if not isinstance(inl, XRef):
                 continue
+            line = getattr(src, "line_start", None)
             if inl.kind not in xref_cfg:
                 collector.add(
                     Diagnostic(
@@ -323,12 +324,12 @@ def number_project(
                         get("XREF/UNKNOWN-KIND").default,
                         f"未知引用类型 {inl.kind!r}：{inl.raw}",
                         expected="类型前缀 ∈ profile [xref]：" + " / ".join(xref_cfg),
-                        location=Location(file=doc.path),
+                        location=Location(file=doc.path, line=line),
                     )
                 )
                 continue
             target = result.targets.get(f"{inl.kind}:{inl.target}")
-            result.refs.append((inl, target, doc.path, 0))
+            result.refs.append((inl, target, doc.path, line or 0))
             if target is None:
                 collector.add(
                     Diagnostic(
@@ -337,7 +338,7 @@ def number_project(
                         f"引用 {inl.raw} 指向不存在的 ID",
                         expected=f"存在 {{{inl.kind}:{inl.target}}}",
                         suggestion="检查拼写；或在目标处补 ID",
-                        location=Location(file=doc.path),
+                        location=Location(file=doc.path, line=line),
                     )
                 )
             elif inl.sub and inl.sub not in target.sub_numbers:
@@ -346,7 +347,7 @@ def number_project(
                         "XREF/UNRESOLVED",
                         get("XREF/UNRESOLVED").default,
                         f"引用 {inl.raw} 指向 {inl.kind}:{inl.target} 的子项 {inl.sub!r}，但目标只有 {sorted(target.sub_numbers) or '无子项'}",
-                        location=Location(file=doc.path),
+                        location=Location(file=doc.path, line=line),
                     )
                 )
     return result

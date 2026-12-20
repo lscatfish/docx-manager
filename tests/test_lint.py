@@ -10,6 +10,7 @@ from pathlib import Path
 from docxmgr.config.profile import Profile
 from docxmgr.diagnostics import Collector
 from docxmgr.lint import run_lint
+from docxmgr.md.numbering import number_project
 from docxmgr.md.parser import parse_markdown
 
 FIX = Path(__file__).parent / "fixtures" / "md"
@@ -233,3 +234,41 @@ def test_hard_wrap_reported_once_per_paragraph():
     run_lint(proj, c, parts=[(_Part(), parse_markdown(src, file="t.md"))])
     n = sum(1 for d in c.items if d.rule_id == "TEXT/HARD-WRAP")
     assert n == 1, [d.format_text() for d in c.items if d.rule_id == "TEXT/HARD-WRAP"]
+
+
+def test_every_lint_diagnostic_has_a_line_number():
+    """任务书过关标准："错误有位置"。对全部 fixture 跑 lint，每条诊断都必须带行号。
+
+    曾有两处悄悄降级：_text_rules 用文件级 Location（XREF/LITERAL-REF、TEXT/QUOTE-STRAIGHT 没行号）；
+    numbering 第二遍用 iter_inlines 拍平后丢了块（XREF/UNRESOLVED、UNKNOWN-KIND 没行号，refs 的行号一直是占位 0）。
+    """
+    noline = []
+    for p in sorted((FIX / "invalid").glob("*.md")) + sorted((FIX / "valid").glob("*.md")):
+        if p.name == "README.md":
+            continue
+        proj = _Project(_profile())
+        c = Collector()
+        run_lint(
+            proj, c, parts=[(_Part(), parse_markdown(p.read_bytes().decode("utf-8"), file=p.name))]
+        )
+        for d in c.items:
+            if not getattr(d.location, "line", None):
+                noline.append((p.name, d.rule_id))
+    assert not noline, f"这些诊断没有行号：{noline}"
+
+
+def test_xref_diagnostics_carry_line_and_refs_record_real_line():
+    """XREF/UNRESOLVED、UNKNOWN-KIND 带行号；refs 元组的第 4 项是真实行号而非占位 0。"""
+    src = "# 概述 {#sec:a}\n\n第一段引用[@fig:nope]。\n\n第二段引用[@bogus:x]。\n"
+    proj = _Project(_profile())
+    c = Collector()
+    part = _Part()
+    doc = parse_markdown(src, file="t.md")
+    res = number_project([(part, doc)], proj.profile, c)
+    by_rule = {d.rule_id: d for d in c.items}
+    assert by_rule["XREF/UNRESOLVED"].location.line == 3, by_rule["XREF/UNRESOLVED"].format_text()
+    assert by_rule["XREF/UNKNOWN-KIND"].location.line == 5, by_rule[
+        "XREF/UNKNOWN-KIND"
+    ].format_text()
+    # kind 不合法的引用不进 refs（只有合法 kind 才登记）；合法 kind 的那条记录真实行号 3，而非占位 0
+    assert [r[3] for r in res.refs] == [3], [r[3] for r in res.refs]

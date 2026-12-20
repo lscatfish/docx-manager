@@ -219,6 +219,43 @@ def walk_blocks(doc: Document):
     yield from doc.blocks
 
 
+def iter_inlines_with_block(blocks) -> list[tuple[Inl, Src | None]]:
+    """同 iter_inlines，但每个行内节点带上它所属**最外层块**的 Src。
+
+    诊断要报 file:line（任务书："错误有位置"）；iter_inlines 拍平后丢了块，XREF/UNRESOLVED 这类
+    交叉引用诊断曾经因此没有行号，refs 记录的行号也一直是占位 0。
+    嵌套块（列表项、引用里的段落）用最外层块的 src：对用户而言"这一条列表项的第 N 行"比内部段落的偏移更好找。
+    """
+    out: list[tuple[Inl, Src | None]] = []
+
+    def go(nodes, src):
+        for n in nodes:
+            if isinstance(n, Text | Code | Math | XRef | Cite | Raw | LineBreak | SoftBreak):
+                out.append((n, src))
+            elif isinstance(n, Emph | Link):
+                go(n.children, src)
+
+    def blk(bs, outer_src=None):
+        for b in bs:
+            src = outer_src if outer_src is not None else getattr(b, "src", None)
+            if isinstance(b, Heading | Para):
+                go(b.children, src)
+            elif isinstance(b, (Figure, FigureGroup)):
+                go(b.caption, src)
+            elif isinstance(b, Table):
+                for row in [b.header, *b.rows]:
+                    for cell in row:
+                        go(cell, src)
+                if b.caption:
+                    go(b.caption, src)
+            elif isinstance(b, ListBlock | Quote):
+                for item in b.items:
+                    blk(item if isinstance(item, list) else [item], src)
+
+    blk(blocks)
+    return out
+
+
 def iter_inlines(blocks) -> list[Inl]:
     out: list[Inl] = []
 

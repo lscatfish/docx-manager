@@ -308,7 +308,6 @@ NUMBER_UNIT = re.compile(
 )  # 数值 + 空隙 + 单位。整数要整体匹配（\d+）：若只配最后一位，前一位必是数字，后顾断言会永远失败。
 # 前面是 ASCII 字母时不算（标识符 x1y）；前面是"字母-连字符"时不算（型号 FC-3K、FC-3kV）。
 # 裸连字符允许（负数 -25 ℃），小数点允许（0.5 %）。
-HARD_WRAP = re.compile(r"[^\n]\n[^\n]")  # 段落源跨多行且行尾不是列表/表格标记
 
 
 def _text_mechanics(ctx: LintContext, doc: Document, b: Block, n: Text) -> None:
@@ -481,7 +480,7 @@ def _inline_rules(ctx: LintContext, doc: Document) -> None:
         nodes = _inlines_of(b)
         for n in nodes:
             if isinstance(n, Text):
-                _text_rules(ctx, doc, n)
+                _text_rules(ctx, doc, b, n)
                 _text_mechanics(ctx, doc, b, n)
             elif isinstance(n, Raw):
                 rid = {
@@ -527,12 +526,13 @@ def _inlines_of(b: Block) -> list:
     return []
 
 
-def _text_rules(ctx: LintContext, doc: Document, n: Text) -> None:
+def _text_rules(ctx: LintContext, doc: Document, b: Block, n: Text) -> None:
     t = n.text
     if not t.strip():
         return
-    # 位置：文本节点不单独带行号；用所属段落（调用方无法直接拿到）——此处用文档级位置，lint 输出按文件聚合
-    loc = Location(file=doc.path)
+    # 位置精确到所属段落首行。曾经这里降级成文件级（"调用方拿不到块"），结果 XREF/LITERAL-REF、
+    # TEXT/QUOTE-STRAIGHT 等一批规则没有行号——任务书要求"lint 有位置"，这是实打实的缺口。
+    loc = Location(file=doc.path, line=getattr(getattr(b, "src", None), "line_start", None))
     if (lvl := ctx.active("TEXT/QUOTE-STRAIGHT")) and (m := QUOTE_STRAIGHT.search(t)):
         ctx.collector.add(
             Diagnostic(
