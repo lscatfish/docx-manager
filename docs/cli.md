@@ -2,7 +2,7 @@
 
 > **状态：阶段 4 进行中。** `init` / `profile` / `rules` / `template` / `schema` / `lint` / `build` / `verify`
 > / `assets` 已实现；`review` / `versions` 目前是**占位**——只打印一行提示并返回 0，
-> 将在后续阶段实现，届时同步更新本文（见[第 13 节](#13-占位命令)）。
+> 已在阶段 5 实现（见[第 13 节](#13-docxmgr-review审阅稿导出与来稿回收)）；`versions` 的职责由 `review list` / `review rollback` 承担。
 >
 > 本文的每条命令、参数和示例输出都与代码逐条对账：`docx-manager 0.1.0`，2026-12-20。
 > 规则目录与退出码总表见 [error-codes.md](error-codes.md)，持续集成见
@@ -25,8 +25,8 @@
 | [`build`](#10-docxmgr-build构建-docx-与-pdf) | Markdown → DOCX（可选 PDF） | 已实现 |
 | [`verify`](#11-docxmgr-verify三级验收) | 源稿 / DOCX / PDF 三级验收（分开报告，列出未验证项） | 已实现 |
 | [`assets`](#12-docxmgr-assets资源清单list--check--deps) | 资源清单：list / check / deps（按需拉取、仅看 Markdown 的预检） | 已实现 |
-| [`review`](#13-占位命令) | 审阅稿导出与来稿回收 | 占位，阶段 5 |
-| [`versions`](#13-占位命令) | 版本索引 | 占位，阶段 5 |
+| [`review`](#13-docxmgr-review审阅稿导出与来稿回收) | 审阅稿导出与来稿回收：export / import / compare / apply / list / rollback | 已实现（阶段 5） |
+| ~~`versions`~~ | 版本索引与回滚 | 不单独设命令：`review list` 列索引、`review rollback` 回滚（见 [open-questions Q25](open-questions.md)） |
 | [`profile`](#5-docxmgr-profile查看规范包) | 查看规范包：list / show / diff | 已实现 |
 | [`rules`](#6-docxmgr-rules规则目录) | 规则目录：list / describe / explain / export | 已实现 |
 | [`template`](#7-docxmgr-template排版基准模板) | 排版基准模板：build / check / measure / show | 已实现 |
@@ -42,7 +42,7 @@ docxmgr [全局选项] COMMAND [ACTION] [参数]
   `docxmgr rules explain TEXT/DASH --format json` 报 `unrecognized arguments` 并以 2 退出，
   必须写成 `docxmgr --format json rules explain TEXT/DASH`。
 - 需要项目上下文的命令（`rules explain`、`template check`、`profile show` 的项目模式、`lint`、`build`、
-  `verify`、`assets`、全部占位命令）
+  `verify`、`assets`、`review`）
   用 `-C DIR` 指定项目目录；不指定时从当前目录**向上**查找清单文件，所以在项目的子目录里运行也可以。
   清单文件名是 `document.toml`（也接受 `docxmgr.toml`）。
 - `profile` / `rules` / `template` / `schema` 必须带 ACTION，否则以 2 退出。
@@ -89,7 +89,7 @@ docxmgr [全局选项] COMMAND [ACTION] [参数]
   输出诊断加四个附加字段，`github` 下只输出注解（没有诊断时是一个空行）。
 - `rules export` 的 `--format` 是它**自己的**子命令选项（`json` / `markdown`），与全局选项无关。
 
-**`--quiet`。** 压掉的是提示性行：`init` 的两行、占位命令的提示行、`assets` 文本格式的说明行
+**`--quiet`。** 压掉的是提示性行：`init` 的两行、`assets` 文本格式的说明行
 （`list` 的"图片依赖（按部件…）"、`deps` 的结论、`check --markdown-only` 的提醒）、`schema export -o` 的
 "schema 已导出 → …"、`template measure -o` 的"已写出 …"、`template build` 与 `build` 的"已生成 …"、
 `build` 的"未验证 …"、`lint --fix` 的"将修订 / 已修订 …"、`verify` 的"已验证级别：…"与"未验证项："。
@@ -1906,24 +1906,275 @@ body/01_overview.md
 只看了所选部件：没判定哪些资产没人用（去掉 --part 看全项目）
 ```
 
-## 13. 占位命令
+## 13. `docxmgr review`：审阅稿导出与来稿回收
 
-以下命令目前只注册了名字，**尚不做事**：
+Markdown 是唯一主稿；Word 来稿是**审阅快照**。这一组命令解决的是"别人在 Word 里改了、批了，怎么把改动
+可审计地收回 Markdown"——**工具不直接改正文**：读出修订和批注、分开登记、与当前稿三方比较、给出候选补丁与
+冲突清单；只有显式批准的候选才落盘，且先备份、后 lint + build、留差异、可回滚。
 
-| 命令 | 已定的参数 | 实现阶段 |
+### 13.1 六个子命令
+
+| 子命令 | 做什么 | 碰不碰源稿 |
 |---|---|---|
-| `review` | 无 | 阶段 5 |
-| `versions` | 无 | 阶段 5 |
+| `review export` | 登记基线（旧底稿）：绑定源稿每个文件的 sha256、git commit、模板与产物 sha256、页数、**锚点表**（稳定 ID → 书签名）与**段落表**（A） | 不碰；写 `review/bl-<sha12>/baseline.json` |
+| `review import <来稿.docx>` | 原件**逐字节**归档到 `review/inbox/in-<sha12>/`（按内容寻址，不覆写），读出修订与批注，关联基线，打印人工核对表 | 不碰 |
+| `review compare <in-…>` | 三方比较 A（基线段落表）/ B（来稿）/ C（当前 Markdown）→ 每条改动一个裁决；裁决同时以 `REVIEW/*` 诊断发出 | 不碰；`--out` 写 JSON |
+| `review apply <in-…> [--approve N…]` | **不带 `--approve` 是 dry-run**；显式批准的候选才落盘，只改批准条目 | 只有批准时 |
+| `review list` | 索引三类记录：基线 / 来稿 / 应用记录，只列不删 | 不碰 |
+| `review rollback <applied-id>` | 用应用记录的备份还原源文件；回滚前先备份当前状态，还原后重跑 build | 是（还原） |
 
-它们都要求在项目内运行：找不到项目时退出码 3；在项目内只打印一行提示并返回 0：
+所有子命令都要求在项目内运行（否则退出 3）。产物目录 `review/` 由各项目自己的 `.gitignore` 忽略。
 
-```console
-> uv run docxmgr -C examples/acceptance-report review
-docxmgr review：将在后续阶段实现；当前项目 <项目目录的绝对路径>
-```
+### 13.2 锚点与"不猜段"
 
-**返回 0 不代表检查通过。** 占位命令既不加载也不校验项目，`document.toml` 写坏了照样返回 0。
-加 `--quiet`（或 `--format json` / `github`）时连提示行也不打印。
+`review export` 时，每个带稳定 ID 的标题（`{#sec:…}`）在 docx 里都有一个 `_Ref_…` 书签；基线把
+**稳定 ID → 书签名** 记下来。来稿里每条改动按"最近的节书签"归到一个稳定 ID。
+
+- 节书签之后的段落都归它，直到下一个节书签；图 / 表 / 公式的书签只管自己所在的段落（它们出现在正文
+  中间，若也"延续"，后面的正文全归给最近的图）。
+- **来稿对不上任何锚点 → `unresolved`，不静默猜段**（任务书 brief.md:104）：`compare` 只输出待处理说明。
+  历史来稿是旧构建器生成的（书签 `_Toc…`），全部走这条路——见 [stage-5/empirical.md](stage-5/empirical.md)。
+
+### 13.3 裁决
+
+| 裁决 | 条件 | 能否 `--approve` |
+|---|---|---|
+| `candidate` 候选 | A 在 C 里原样存在（归一化后相等：去空白 / NFKC / 小写——Word 往返会改空格与引号，不算改字）→ B 的改动可采纳；patch 带文件 / 行号 / from / to | 能 |
+| `conflict` 冲突 | 同一段 C 也改了：在同一锚点下找最像 A 的段落作 C，列出 A / B / C 与相似度；新增段前面的那段两边都动了也判冲突 | 不能 |
+| `pending` 待处理 | 没有可靠锚点（单段） | 不能 |
+| `format_only` | `rPrChange` / `pPrChange`：可见不采纳（格式由模板与 profile 决定，不从审阅稿回收） | 不能 |
+| `comment` | 批注：意见不是替换正文的命令 | 不能 |
+| `needs_human` | 移动修订、表格结构类（`cellIns` / `cellMerge` / `tblPrChange`…）、段落合并：证据保留，工具不猜 | 不能 |
+
+同一段里"删旧、插新"识别为**替换**（以段落为单位判：真实来稿里 del 与 ins 多数隔着书签或 run，相邻匹配只能找到 7/39）。
+表格单元格里的**文字**修订照常登记（标 `in_table`）——任务书点名的是"表格结构"。
+
+### 13.4 实跑
+
+下面是一个完整流程，内容全是合成的。`<项目>` 是项目目录，`<in-…>` / `bl-<…>` 是内容寻址的 ID。
+
+**① 登记基线。** 源稿 8 个文件各记 sha256 与 commit：
+
+$ docxmgr -C <项目> review export
+0 error, 0 warn, 0 info
+基线 bl-<…>  → <项目>\review\bl-<…>\baseline.json
+  源稿 8 个文件，commit 563d0d7d8d95
+  模板 templates/base.docx  sha256 f0efc3728f34…
+  审阅稿 sha256 50f70859d1a9…
+  锚点 4 个（稳定 ID → 书签名）
+
+**② 归档一份来稿。** 替换 + 插入 + 批注各一处，都归到 `sec:bg`；作者只给代号（`w:initials` 含真名，工具不读）：
+
+$ docxmgr -C <项目> review import <电控批注稿.docx>
+0 error, 0 warn, 0 info
+来稿 <in-…>  ← 电控批注稿.docx（40,284 B）
+  对上基线 bl-<…>（4 个锚点）
+  仅批注 1，插入 1，替换 1
+  —— 人工核对表（工具不改正文）——
+  · sec:bg  替换  删：「旧算法」  加：「新算法」
+  · sec:bg  插入  加：「试验环境见附录。」
+  · sec:bg  仅批注  现行：「这一段的论据不够。」
+  ✎ 批注 950（作者1）@ sec:bg：这句需要补依据。
+  归档：<in-…>/original.docx（原件逐字节保留）
+
+**③ 再归档一份**，然后**把当前 Markdown 的第 2 段改掉**（模拟"源稿也在往前走"），再比较——同段冲突 + 来稿对的是旧版本：
+
+$ docxmgr -C <项目> review import <第二份.docx>
+0 error, 0 warn, 0 info
+来稿 <in-…>  ← 第二份.docx（40,247 B）
+  对上基线 bl-<…>（4 个锚点）
+  仅批注 1，替换 1
+  —— 人工核对表（工具不改正文）——
+  · sec:bg  替换  删：「常温」  加：「低温」
+  · sec:bg  仅批注  现行：「这一段的论据不够。」
+  ✎ 批注 950（作者1）@ sec:bg：重复次数的依据？
+  归档：<in-…>/original.docx（原件逐字节保留）
+
+$ docxmgr -C <项目> review compare <in-…>
+body/01_overview.md:7 [error] REVIEW/CONFLICT: sec:bg：来稿与当前稿改了同一段且文本不一致（期望：A（基线）：试验在常温下进行，共重复三次。；建议：B（来稿）：试验在低温下进行，共重复三次。；C（当前）：试验在高温下进行，共重复五次。——人工合并）
+- [error] REVIEW/COMMENT-NOT-APPLIED: sec:bg：批注未采纳（意见不是命令，由人决定）  ⟪重复次数的依据？⟫
+- [error] REVIEW/VERSION-UNKNOWN: 来稿 <in-…> 对的是旧版本：基线 bl-<…> 登记之后源稿已经改过（期望：来稿所对基线的源稿 sha256 与当前源稿一致；建议：逐条裁决仍然有效；没被采纳的改动请对照当前源稿确认没有被别的方式改过）
+
+摘要：3 error, 0 warn, 0 info
+来稿 <in-…>  对基线 bl-<…>  三方比较（A 基线 / B 来稿 / C 当前 Markdown）
+  ⚠ 这份来稿对的是旧版本：基线登记之后源稿已经改过（review list 里该基线为 stale）。下面逐条的裁决仍然有效，但没被采纳的改动请对照当前源稿确认没有被别的方式改过。
+  候选 0，冲突 1，待处理 0，纯格式（不采纳） 0，批注 1，待人工 0
+  · [冲突] sec:bg  replace  两边都改了这段（C 与 A 相似度 0.87）：请人工合并，保留谁改了什么。
+      A：「试验在常温下进行，共重复三次。」
+      B：「试验在低温下进行，共重复三次。」
+      C：「试验在高温下进行，共重复五次。」
+  · [批注] sec:bg  批注（作者1）：重复次数的依据？
+      针对现行文本：「这一段的论据不够。」
+  默认 dry-run：这里只给出候选补丁与核对表，不落盘。应用请用 review apply 并逐条批准。
+
+诊断指向 `body/01_overview.md:7`（C 的位置），`expected` / `suggestion` 里带 A / B / C 三个版本。**默认退出 0**：核对表就是产出；
+`--strict` 才让 error 级诊断影响退出码。
+
+**④ 第一份来稿**：替换是候选，插入是冲突（它前面那段 B 自己也改了，要一起看——保守判冲突）：
+
+$ docxmgr -C <项目> review compare <in-…>
+- [error] REVIEW/COMMENT-NOT-APPLIED: sec:bg：批注未采纳（意见不是命令，由人决定）  ⟪这句需要补依据。⟫
+- [error] REVIEW/CONFLICT: sec:bg：来稿新增了一段，但它前面的那段两边都动了（期望：B 新增了一段，但它前面的那段在 C 里已经变了：请人工决定插在哪。）  ⟪试验环境见附录。⟫
+- [error] REVIEW/VERSION-UNKNOWN: 来稿 <in-…> 对的是旧版本：基线 bl-<…> 登记之后源稿已经改过（期望：来稿所对基线的源稿 sha256 与当前源稿一致；建议：逐条裁决仍然有效；没被采纳的改动请对照当前源稿确认没有被别的方式改过）
+
+摘要：3 error, 0 warn, 0 info
+来稿 <in-…>  对基线 bl-<…>  三方比较（A 基线 / B 来稿 / C 当前 Markdown）
+  ⚠ 这份来稿对的是旧版本：基线登记之后源稿已经改过（review list 里该基线为 stale）。下面逐条的裁决仍然有效，但没被采纳的改动请对照当前源稿确认没有被别的方式改过。
+  候选 1，冲突 1，待处理 0，纯格式（不采纳） 0，批注 1，待人工 0
+  · [候选] sec:bg  replace  → 候选补丁 body/01_overview.md:5
+      A=C：「本装置采用旧算法完成计算，结果稳定。」
+      B  ：「本装置采用新算法完成计算，结果稳定。」
+  · [冲突] sec:bg  insert  B 新增了一段，但它前面的那段在 C 里已经变了：请人工决定插在哪。
+      A：「」
+      B：「试验环境见附录。」
+      C：「」
+  · [批注] sec:bg  批注（作者1）：这句需要补依据。
+      针对现行文本：「这一段的论据不够。」
+  默认 dry-run：这里只给出候选补丁与核对表，不落盘。应用请用 review apply 并逐条批准。
+
+**⑤ `review apply`：不带 `--approve` 是 dry-run**，全部条目带编号（非候选注明不可批准与原因）；批准一条不可批准的 → 整批拒绝、一个文件都不改；批准候选才落盘：
+
+$ docxmgr -C <项目> review apply <in-…>
+0 error, 0 warn, 0 info
+review apply：dry-run（没有 --approve，不改任何文件）。全部条目如下，编号用于 --approve N（只有「候选」能批准）：
+  [1] sec:bg  候选  replace  body/01_overview.md:5
+       - 本装置采用旧算法完成计算，结果稳定。
+       + 本装置采用新算法完成计算，结果稳定。
+  [2] sec:bg  冲突  ✗ 不可批准——B 新增了一段，但它前面的那段在 C 里已经变了：请人工决定插在哪。
+  [3] sec:bg  批注  ✗ 不可批准——批注是意见，不是替换正文的命令；由人决定怎么改。
+
+$ docxmgr -C <项目> review apply <in-…> --approve 2
+错误：不能应用——#2：是「冲突」，不是候选——只有候选能应用。一个文件都没改。
+[退出码 1]
+
+$ docxmgr -C <项目> review apply <in-…> --approve 1
+0 error, 0 warn, 0 info
+已应用 1 条（批准 1）：改动 body/01_overview.md
+  备份与记录：review/applied/（diff 已留）
+  lint：0 error；build：退出 0
+  -本装置采用旧算法完成计算，结果稳定。
+  +本装置采用新算法完成计算，结果稳定。
+
+**⑥ `review list`** 三类分列，`review rollback` 还原并重跑 build：
+
+$ docxmgr -C <项目> review list
+0 error, 0 warn, 0 info
+基线（旧底稿）1 个：
+  bl-<…>  2026-12-20T19:20:35+00:00  commit 563d0d7d8d95  stale  来稿 2 份
+来稿（原件）2 份：
+  <in-…>  2026-12-20T19:20:35+00:00  anchored  ← 电控批注稿.docx  仅批注 1，插入 1，替换 1
+  <in-…>  2026-12-20T19:20:36+00:00  anchored  ← 第二份.docx  仅批注 1，替换 1
+应用记录（过程稿）1 条：
+  20261220T192037Z-<in-…>  2026-12-20T19:20:38+00:00  批准 1  改动 body/01_overview.md
+
+$ docxmgr -C <项目> review rollback 20261220T192037Z-<in-…>
+0 error, 0 warn, 0 info
+已回滚 20261220T192037Z-<in-…>：还原 body/01_overview.md；已重跑 build（退出 0）；当前状态备份在 review/applied/20261220T192038Z-rollback-20261220T192037Z-<in-…>/backup
+
+**⑦ `--format json`**：`diagnostics` 与结构化的 `compare`（items 带 A / B / C、裁决、C 的文件 / 行号、`baseline_status`）：
+
+$ docxmgr -C <项目> --format json review compare <in-…>
+{
+  "schema_version": 1,
+  "command": "review",
+  "summary": {
+    "error": 3,
+    "warn": 0,
+    "info": 0
+  },
+  "diagnostics": [
+    {
+      "rule_id": "REVIEW/CONFLICT",
+      "severity": "error",
+      "message": "sec:bg：来稿与当前稿改了同一段且文本不一致",
+      "expected": "A（基线）：试验在常温下进行，共重复三次。",
+      "suggestion": "B（来稿）：试验在低温下进行，共重复三次。；C（当前）：试验在高温下进行，共重复五次。——人工合并",
+      "location": {
+        "file": "body/01_overview.md",
+        "line": 7,
+        "col": null,
+        "end_line": null,
+        "end_col": null,
+        "part": null,
+        "xpath": null,
+        "page": null
+      },
+      "context": null,
+      "fixable": false,
+      "origin": null
+    },
+    {
+      "rule_id": "REVIEW/COMMENT-NOT-APPLIED",
+      "severity": "error",
+      "message": "sec:bg：批注未采纳（意见不是命令，由人决定）",
+      "expected": null,
+      "suggestion": null,
+      "location": null,
+      "context": "重复次数的依据？",
+      "fixable": false,
+      "origin": null
+    },
+    {
+      "rule_id": "REVIEW/VERSION-UNKNOWN",
+      "severity": "error",
+      "message": "来稿 <in-…> 对的是旧版本：基线 bl-<…> 登记之后源稿已经改过",
+      "expected": "来稿所对基线的源稿 sha256 与当前源稿一致",
+      "suggestion": "逐条裁决仍然有效；没被采纳的改动请对照当前源稿确认没有被别的方式改过",
+      "location": null,
+      "context": null,
+      "fixable": false,
+      "origin": null
+    }
+  ],
+  "compare": {
+    "schema_version": 1,
+    "status": "compared",
+    "baseline_id": "bl-<…>",
+    "summary": {
+      "candidate": 0,
+      "conflict": 1,
+      "pending": 0,
+      "format_only": 0,
+      "comment": 1,
+      "needs_human": 0
+    },
+    "items": [
+      {
+        "verdict": "conflict",
+        "anchor_id": "sec:bg",
+        "kind": "replace",
+        "A": "试验在常温下进行，共重复三次。",
+        "B": "试验在低温下进行，共重复三次。",
+        "C": "试验在高温下进行，共重复五次。",
+        "file": "body/01_overview.md",
+        "line": 7,
+        "in_table": false,
+        "similarity": 0.867,
+        "advice": "两边都改了这段（C 与 A 相似度 0.87）：请人工合并，保留谁改了什么。"
+      },
+      {
+        "verdict": "comment",
+        "anchor_id": "sec:bg",
+        "comment_id": "950",
+        "comment": "重复次数的依据？",
+        "author": "作者1",
+        "context": "这一段的论据不够。",
+        "advice": "批注是意见，不是替换正文的命令；由人决定怎么改。"
+      }
+    ],
+    "note": "默认 dry-run：这里只给出候选补丁与核对表，不落盘。应用请用 review apply 并逐条批准。",
+    "incoming_id": "<in-…>",
+    "baseline_status": "stale"
+  }
+}
+
+### 13.5 边界
+
+- **工具做的是可审计提取，不是无损合并。** 冲突、待处理、待人工的条目工具不替人决定。
+- 读取器只认 `word/document.xml` + `word/comments.xml` 的标准元素；WPS 私有扩展、脚注 / 尾注 / 文本框里的修订不在覆盖范围。
+- 基线 `current` / `stale` 比**源稿**的 sha256，不比产物——产物 docx 嵌了日期，同一份源稿两次 build 的 sha 都不同。
+- `apply` 改源稿时保持原有换行（LF 仍是 LF，CRLF 仍是 CRLF）；应用后 lint 或 build 有 error 会从备份还原。
+- 旧书签体系（`_Toc…`）到稳定 ID 的映射属适配层，不进核心包。
 
 ## 14. 常用组合
 

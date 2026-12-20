@@ -647,3 +647,119 @@ def test_incoming_against_stale_baseline_is_flagged(tmp_path: Path, capsys):
     assert _run(["-C", str(root2), "review", "compare", _iid(draft2)]) == 0
     out2 = capsys.readouterr().out
     assert "旧版本" not in out2 and "已过时" not in out2
+
+
+# ---------------------------------------------------------------------------
+# review 的裁决以诊断形式发出（规则登记表里的 REVIEW/* 从 planned 转 active）
+# ---------------------------------------------------------------------------
+
+
+def _rules(d: dict) -> set[str]:
+    return {x["rule_id"] for x in d["diagnostics"]}
+
+
+def test_compare_emits_review_diagnostics_and_exits_zero_unless_strict(tmp_path: Path):
+    """compare 把每条裁决发成诊断（REVIEW/* 规则），但核对表本身就是产出：默认退出 0；--strict 才退出 1。
+    不然"看一眼来稿有什么"会因为发现冲突而失败。"""
+    root = _project(tmp_path / "p")
+    # C 改第 2 段；来稿也改第 2 段（冲突）、加一个纯格式修订、带一条批注
+    (root / "body" / "01_overview.md").write_text(
+        "# 概述 {#sec:overview}\n\n## 背景 {#sec:bg}\n\n"
+        + f"{P1}\n\n试验在高温下进行，共重复五次。\n\n{P3}\n",
+        encoding="utf-8",
+        newline="\n",
+    )
+    draft = _draft(
+        root,
+        tmp_path,
+        "b.docx",
+        original_text="试验在",
+        suffix="下进行，共重复三次。",
+        delete_text="常温",
+        replace_with="低温",
+        insert_text="",
+        format_text=P3,
+    )
+    with contextlib.redirect_stdout(io.StringIO()):
+        assert _run(["-C", str(root), "review", "import", str(draft)]) == 0
+    d = _run_json(["--format", "json", "-C", str(root), "review", "compare", _iid(draft)])
+    rules = _rules(d)
+    assert (
+        "REVIEW/CONFLICT" in rules
+        and "REVIEW/FORMAT-ONLY-REVISION" in rules
+        and "REVIEW/COMMENT-NOT-APPLIED" in rules
+    )
+    assert "REVIEW/ANCHOR-MISSING" not in rules  # 这份来稿锚点是对上的
+    assert d["compare"]["summary"]["conflict"] == 1
+    # 默认退出 0：核对表是产出
+    assert _run(["-C", str(root), "review", "compare", _iid(draft)]) == 0
+    # --strict：有 error 级诊断就退出 1
+    assert _run(["-C", str(root), "review", "compare", _iid(draft), "--strict"]) == 1
+    # 诊断的位置指向 Markdown 源文件
+    con = next(x for x in d["diagnostics"] if x["rule_id"] == "REVIEW/CONFLICT")
+    assert con["location"]["file"] == "body/01_overview.md" and con["location"]["line"] == 7
+
+
+def test_compare_unresolved_emits_anchor_missing_and_stale_emits_version(tmp_path: Path):
+    """整份对不上锚点 → REVIEW/ANCHOR-MISSING（含待处理说明）；来稿对的是旧基线 → REVIEW/VERSION-UNKNOWN。"""
+    root = _project(tmp_path / "p")
+    draft = _draft(
+        root,
+        tmp_path,
+        "b.docx",
+        original_text="本装置采用",
+        suffix="完成计算，结果稳定。",
+        delete_text="旧算法",
+        replace_with="新算法",
+        insert_text="",
+        comment_text="",
+    )
+    import zipfile
+
+    with zipfile.ZipFile(draft) as z:
+        parts = {n: z.read(n) for n in z.namelist()}
+    parts["word/document.xml"] = parts["word/document.xml"].replace(
+        b'w:name="_Ref_', b'w:name="_Toc'
+    )
+    with zipfile.ZipFile(draft, "w") as z:
+        for n, b in parts.items():
+            z.writestr(n, b)
+    with contextlib.redirect_stdout(io.StringIO()):
+        assert _run(["-C", str(root), "review", "import", str(draft)]) == 0
+    d = _run_json(["--format", "json", "-C", str(root), "review", "compare", _iid(draft)])
+    assert "REVIEW/ANCHOR-MISSING" in _rules(d) and d["compare"]["status"] == "unresolved"
+    # 旧基线
+    root2 = _project(tmp_path / "q")
+    draft2 = _draft(
+        root2,
+        tmp_path,
+        "b2.docx",
+        original_text="本装置采用",
+        suffix="完成计算，结果稳定。",
+        delete_text="旧算法",
+        replace_with="新算法",
+        insert_text="",
+        comment_text="",
+    )
+    with contextlib.redirect_stdout(io.StringIO()):
+        assert _run(["-C", str(root2), "review", "import", str(draft2)]) == 0
+    md = root2 / "body" / "01_overview.md"
+    md.write_bytes(md.read_bytes().replace("详见附录".encode(), "详见附录（已更新）".encode()))
+    d2 = _run_json(["--format", "json", "-C", str(root2), "review", "compare", _iid(draft2)])
+    assert "REVIEW/VERSION-UNKNOWN" in _rules(d2) and d2["compare"]["baseline_status"] == "stale"
+
+
+def test_review_rules_are_active_in_the_registry():
+    """规则登记表里的 REVIEW/* 不能再说 planned——工具现在真的发它们（文档与实现不脱节）。"""
+    from docxmgr import rules_builtin
+    from docxmgr.rules import REGISTRY
+
+    for rid in (
+        "REVIEW/CONFLICT",
+        "REVIEW/ANCHOR-MISSING",
+        "REVIEW/VERSION-UNKNOWN",
+        "REVIEW/UNPARSED-REVISION",
+        "REVIEW/FORMAT-ONLY-REVISION",
+        "REVIEW/COMMENT-NOT-APPLIED",
+    ):
+        assert rid in REGISTRY and rules_builtin.STATUS[rid] == "active", rid

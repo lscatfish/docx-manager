@@ -129,14 +129,14 @@
 | `PDF/OUT-OF-MARGIN` | 内容越界 | error | info | TOOL | core |  | planned | 文字/图越出版心 |
 | `PDF/PAGE-COUNT` | 页数 | info | info | TOOL | core |  | active | 记录页数（不设固定页数硬指标） |
 | `PDF/TABLE-SPLIT` | 表格跨页 | warn | info | TOOL | core |  | active | 跨页表格缺重复表头 |
-| `REVIEW/ANCHOR-MISSING` | 锚点缺失 | error | info | TOOL | core |  | planned | 来稿件落在导出映射中找不到锚点 |
+| `REVIEW/ANCHOR-MISSING` | 锚点缺失 | error | info | TOOL | core |  | active | 来稿件落在导出映射中找不到锚点 |
 | `REVIEW/ANCHOR-SHIFTED` | 锚点移位 | error | info | TOOL | core |  | planned | 锚点存在但底稿文本与 A 侧不一致 |
 | `REVIEW/BASELINE-MISMATCH` | 基线不符 | error | info | TOOL | core |  | planned | 来稿登记的基线 ID/哈希与实际底稿不一致 |
-| `REVIEW/COMMENT-NOT-APPLIED` | 批注未采纳 | error | info | TOOL | core |  | planned | 批注意见未被应用（需记录理由） |
-| `REVIEW/CONFLICT` | 同段冲突 | error | info | TOOL | core |  | planned | 来稿与当前稿改了同一段且文本不一致 |
-| `REVIEW/FORMAT-ONLY-REVISION` | 纯格式修订 | error | info | TOOL | core |  | planned | 格式修订默认不采纳但可见 |
-| `REVIEW/UNPARSED-REVISION` | 无法解析的修订 | error | info | TOOL | core |  | planned | 移动、表格结构、公式、嵌入对象等修订标为待人工 |
-| `REVIEW/VERSION-UNKNOWN` | 版本未知 | error | info | TOOL | core |  | planned | 来稿对应的发出版本不在索引中 |
+| `REVIEW/COMMENT-NOT-APPLIED` | 批注未采纳 | error | info | TOOL | core |  | active | 批注意见未被应用（需记录理由） |
+| `REVIEW/CONFLICT` | 同段冲突 | error | info | TOOL | core |  | active | 来稿与当前稿改了同一段且文本不一致 |
+| `REVIEW/FORMAT-ONLY-REVISION` | 纯格式修订 | error | info | TOOL | core |  | active | 格式修订默认不采纳但可见 |
+| `REVIEW/UNPARSED-REVISION` | 无法解析的修订 | error | info | TOOL | core |  | active | 移动、表格结构、公式、嵌入对象等修订标为待人工 |
+| `REVIEW/VERSION-UNKNOWN` | 版本未知 | error | info | TOOL | core |  | active | 来稿对应的发出版本不在索引中 |
 | `STRUCT/CAPTION-DETACHED` | 题注与表格分离 | warn | info | TOOL | core |  | active | 表格后的 ': 题注' 与表格之间有空行，将不被识别为题注 |
 | `STRUCT/CONSECUTIVE-BLANK-LINES` | 连续空行 | info | info | TOOL | core | ✓ | planned | 连续 ≥3 个空行（不承担版式，应删除） |
 | `STRUCT/DUP-ID` | ID 重复 | error | error | TOOL | core |  | active | 章/节/图/表/公式 ID 全项目唯一 |

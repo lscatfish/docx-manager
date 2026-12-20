@@ -268,6 +268,8 @@ def compare(project, baseline: dict, draft, *, baseline_id: str | None, anchored
             "A": a_text,
             "B": b_text,
             "C": c_text,
+            "file": c_file,  # C 的位置（找不到对应段时为空）
+            "line": c_line,
             "in_table": p.in_table,
             "similarity": round(score, 3),
             "advice": "",

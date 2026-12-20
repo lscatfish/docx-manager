@@ -41,6 +41,9 @@ def register(sub: argparse._SubParsersAction) -> None:
     i.set_defaults(handler=run, needs_project=True, review_sub="import")
     cp = sp.add_parser("compare", help="三方比较 A/B/C → 候选补丁与核对表（默认 dry-run，不落盘）")
     cp.add_argument("incoming_id", help="review import 返回的来稿 ID（in-…）")
+    cp.add_argument(
+        "--strict", action="store_true", help="有 error 级诊断就退出 1（默认核对表是产出，退出 0）"
+    )
     cp.add_argument("--out", type=Path, help="把比较结果写成 JSON（不给则只打印核对表）")
     cp.set_defaults(handler=run, needs_project=True, review_sub="compare")
     ap = sp.add_parser(
@@ -330,10 +333,11 @@ def _compare_cmd(ns: argparse.Namespace, c: Collector, project) -> int:
         ns.out.write_text(
             json.dumps(result, ensure_ascii=False, indent=2) + "\n", encoding="utf-8", newline="\n"
         )
+    _diagnose_compare(c, result)
     emit(c, fmt=ns.format, command="review", extra={"compare": result})
     if ns.format == "text":
         _print_compare(result, ns)
-    return OK
+    return DIAGNOSTICS if ns.strict and c.has_error else OK
 
 
 def _apply_cmd(ns: argparse.Namespace, c: Collector, project) -> int:
@@ -375,22 +379,30 @@ def _apply_cmd(ns: argparse.Namespace, c: Collector, project) -> int:
             command="review",
             extra={"apply": {"mode": "dry-run", "compare": cmp_}},
         )
+        _diagnose_compare(c, cmp_)
         if ns.format == "text":
             print(
-                "review apply：dry-run（没有 --approve，不改任何文件）。候选补丁如下，编号用于 --approve N："
+                "review apply：dry-run（没有 --approve，不改任何文件）。全部条目如下，编号用于 --approve N"
+                "（只有「候选」能批准）："
             )
             for i, it in enumerate(cmp_["items"], 1):
-                if it["verdict"] == "candidate":
-                    pt = it["patch"]
-                    where = f"{pt['file']}:{pt.get('line')}" + (
-                        "（节首插入）" if pt.get("after_heading") else ""
-                    )
-                    print(f"  [{i}] {it.get('anchor_id') or '?'}  {it.get('kind')}  {where}")
-                    if pt.get("from") is not None:
-                        print(f"       - {pt['from'][:70]}")
-                        print(f"       + {pt['to'][:70]}")
-                    else:
-                        print(f"       + {pt['insert'][:70]}")
+                v = it["verdict"]
+                head = f"  [{i}] {it.get('anchor_id') or '?'}  {KIND_ZH_CMP.get(v, v)}"
+                if v != "candidate":
+                    # 非候选也列出并占住编号：不然编号有洞，人以为漏了；并说明为什么不能批准
+                    why = it.get("advice") or ""
+                    print(f"{head}  ✗ 不可批准" + (f"——{why}" if why else ""))
+                    continue
+                pt = it["patch"]
+                where = f"{pt['file']}:{pt.get('line')}" + (
+                    "（节首插入）" if pt.get("after_heading") else ""
+                )
+                print(f"{head}  {it.get('kind')}  {where}")
+                if pt.get("from") is not None:
+                    print(f"       - {pt['from'][:70]}")
+                    print(f"       + {pt['to'][:70]}")
+                else:
+                    print(f"       + {pt['insert'][:70]}")
         return OK
     try:
         record = apply_items(project, cmp_, ns.approve)
@@ -404,7 +416,7 @@ def _apply_cmd(ns: argparse.Namespace, c: Collector, project) -> int:
             print(f"  lint：{record['lint']}；build：{record['build']}", file=sys.stderr)
             return DIAGNOSTICS
         print(
-            f"已应用 {len(record['applied'])} 条（批准 {record['approved']}）：改动 {', '.join(record['changed_files']) or '无'}"
+            f"已应用 {len(record['applied'])} 条（批准 {', '.join(map(str, record['approved']))}）：改动 {', '.join(record['changed_files']) or '无'}"
         )
         print("  备份与记录：review/applied/（diff 已留）")
         print(f"  lint：{record['lint']['errors']} error；build：退出 {record['build']['exit']}")
@@ -506,7 +518,7 @@ def _list_cmd(ns: argparse.Namespace, c: Collector, project) -> int:
         for a in applied:
             tag = "  已回滚" if a["rolled_back"] else ("  已被回滚" if a["rolled_back_by"] else "")
             print(
-                f"  {a['applied_id']}  {a['applied_at']}  批准 {a['approved']}  改动 {a['changed_files'] or '无'}{tag}"
+                f"  {a['applied_id']}  {a['applied_at']}  批准 {', '.join(map(str, a['approved']))}  改动 {', '.join(a['changed_files'] or []) or '无'}{tag}"
             )
         if not baselines and not incoming and not applied:
             print("  （还没有任何记录：review export 登记基线，review import 归档来稿）")
@@ -603,6 +615,108 @@ def _rollback_cmd(ns: argparse.Namespace, c: Collector, project) -> int:
         f"已回滚 {ns.applied_id}：还原 {', '.join(changed)}；已重跑 build（退出 {build_rc}）；当前状态备份在 {(rb_dir / 'backup').relative_to(root).as_posix()}"
     )
     return OK
+
+
+def _diagnose_compare(c: Collector, result: dict) -> None:
+    """把比较结果的裁决发成诊断（REVIEW/* 规则，级别按规则默认）。
+
+    位置尽量指到 Markdown 源文件：有 patch 的用 patch 的文件/行号；冲突用 C 的位置；
+    其余（待处理 / 待人工 / 批注）没有 Markdown 位置，就不带位置。
+    默认不影响退出码（核对表就是产出）；--strict 时 error 级才退出 1。
+    """
+    from ..diagnostics import Diagnostic, Location, Severity
+    from ..rules import REGISTRY
+
+    def sev(rid: str) -> Severity:
+        return Severity(REGISTRY[rid].default)
+
+    def send(
+        rid: str,
+        msg: str,
+        *,
+        expected: str | None = None,
+        suggestion: str | None = None,
+        loc: Location | None = None,
+        context: str | None = None,
+    ) -> None:
+        c.add(
+            Diagnostic(
+                rule_id=rid,
+                severity=sev(rid),
+                message=msg,
+                expected=expected,
+                suggestion=suggestion,
+                location=loc,
+                context=context,
+            )
+        )
+
+    incoming = result.get("incoming_id") or "?"
+    if result.get("status") == "unresolved":
+        send(
+            "REVIEW/ANCHOR-MISSING",
+            f"来稿 {incoming} 对不上任何基线锚点：待处理，不猜段落",
+            expected="来稿里的 _Ref_ 书签与基线登记的锚点至少命中一个",
+            suggestion="确认来稿是从哪份审阅稿改的（review list），或重新导出基线",
+        )
+        return
+    if result.get("baseline_status") == "stale":
+        send(
+            "REVIEW/VERSION-UNKNOWN",
+            f"来稿 {incoming} 对的是旧版本：基线 {result.get('baseline_id')} 登记之后源稿已经改过",
+            expected="来稿所对基线的源稿 sha256 与当前源稿一致",
+            suggestion="逐条裁决仍然有效；没被采纳的改动请对照当前源稿确认没有被别的方式改过",
+        )
+    for it in result.get("items", []):
+        v = it["verdict"]
+        where = it.get("anchor_id") or "（无锚点）"
+        patch = it.get("patch") or {}
+        # 位置：候选用 patch 的文件 / 行号；冲突用 C（当前 Markdown）的文件 / 行号
+        file = patch.get("file") or it.get("file")
+        line = patch.get("line") or it.get("line")
+        loc = Location(file=file, line=line) if file and line else None
+        if v == "conflict":
+            if it.get("kind") == "insert":
+                # 新增段的冲突没有 A（基线里没这段）；核对表的 advice 已经说清了
+                send(
+                    "REVIEW/CONFLICT",
+                    f"{where}：来稿新增了一段，但它前面的那段两边都动了",
+                    expected=it.get("advice", ""),
+                    context=(it.get("B") or "")[:80],
+                    loc=loc,
+                )
+            else:
+                send(
+                    "REVIEW/CONFLICT",
+                    f"{where}：来稿与当前稿改了同一段且文本不一致",
+                    expected=f"A（基线）：{it.get('A', '')[:60]}",
+                    suggestion=f"B（来稿）：{it.get('B', '')[:60]}；C（当前）：{it.get('C', '')[:60]}——人工合并",
+                    loc=loc,
+                )
+        elif v == "pending":
+            send(
+                "REVIEW/ANCHOR-MISSING",
+                f"{where}：这段来稿改动没有可靠锚点，待处理",
+                context=(it.get("context") or "")[:80],
+            )
+        elif v == "needs_human":
+            send(
+                "REVIEW/UNPARSED-REVISION",
+                f"{where}：无法可靠解析的修订，待人工",
+                expected="；".join(it.get("detail") or []) or "能解析为替换 / 插入 / 删除",
+            )
+        elif v == "format_only":
+            send(
+                "REVIEW/FORMAT-ONLY-REVISION",
+                f"{where}：纯格式修订（可见，不采纳）",
+                context=(it.get("context") or "")[:80],
+            )
+        elif v == "comment":
+            send(
+                "REVIEW/COMMENT-NOT-APPLIED",
+                f"{where}：批注未采纳（意见不是命令，由人决定）",
+                context=(it.get("comment") or "")[:80],
+            )
 
 
 def _with_baseline_status(root: Path, baseline: dict | None, result: dict) -> None:

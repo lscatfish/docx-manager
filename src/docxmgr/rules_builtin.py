@@ -812,6 +812,13 @@ ACTIVE_NOW = {
     "ASSET/UNKNOWN-ID",
     "ASSET/UNUSED",
     "ASSET/SVG-FONT-MISSING",
+    # 阶段 5：review import / compare 真的会发的裁决（其余 REVIEW/* 仍 planned：本阶段不产出）
+    "REVIEW/ANCHOR-MISSING",
+    "REVIEW/UNPARSED-REVISION",
+    "REVIEW/CONFLICT",
+    "REVIEW/COMMENT-NOT-APPLIED",
+    "REVIEW/FORMAT-ONLY-REVISION",
+    "REVIEW/VERSION-UNKNOWN",
 }
 for _rid in ACTIVE_NOW:
     STATUS[_rid] = "active"

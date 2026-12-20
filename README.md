@@ -2,7 +2,7 @@
 
 > **Markdown 为唯一主稿的 Word 报告管理器。** 多人 + AI 协作写技术报告：受限 Markdown 进 Git 审核合并 → 构建成样式稳定的 DOCX/PDF → 队友用 Word 审阅 → 三方核对回收成候选补丁，人批准后合回 Markdown。
 >
-> 状态：**阶段 4 进行中**：`lint`/`build`/`verify`/`assets` 已实现；阶段 0/2/3 已打 tag（`stage-0`、`stage-2`、`stage-3`）。
+> 状态：**阶段 5 已完成**：`lint`/`build`/`verify`/`assets`/`review` 已实现；阶段 0/2/3/4 已打 tag（`stage-0`、`stage-2`、`stage-3`、`stage-4`），`stage-5` 随本阶段报告打上。
 
 - [写作指南（一页）](docs/authoring-guide.md) · [受限 Markdown 规格](docs/markdown-spec.md) · [错误编号表](docs/error-codes.md) · [CLI 参考](docs/cli.md)
 - 设计决策：[ADR 列表](docs/decisions/) · 规范登记：[rule-registry](docs/rule-registry.md) · 资源与 LFS：[assets-and-lfs](docs/assets-and-lfs.md)
@@ -25,6 +25,7 @@ uv run docxmgr lint            # 源稿检查（只报告，不改字）        
 uv run docxmgr build --pdf     # Markdown → build/<id>.docx + PDF   —— 已实现
 uv run docxmgr verify --levels source,docx,pdf --backend word   # 三级验收 —— 已实现
 uv run docxmgr assets deps        # 图片依赖清单；LFS 本体没拉下来时给出只拉缺的那条命令 —— 已实现
+uv run docxmgr review export      # 登记审阅基线；import 归档来稿、compare 三方比较、apply 只应用批准的候选 —— 已实现
 ```
 
 正文只写受限 Markdown：标题带稳定 ID、图题写在 `![这里](路径)`、表题写在表格下一行 `: 这里`、公式 `$$…$$ {#eq:id}`、引用 `[@fig:id]` / `[@T1]`。编号全部自动生成，正文里不写显示号。
@@ -42,7 +43,7 @@ uv run docxmgr assets deps        # 图片依赖清单；LFS 本体没拉下来�
 ## 开发
 
 ```bash
-uv run pytest -q          # 228 passed
+uv run pytest -q          # 260 passed（另 4 条需要 Word，-m word）
 uv run ruff check . && uv run ruff format --check .
 ```
 
