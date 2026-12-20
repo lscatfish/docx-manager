@@ -99,3 +99,20 @@ uv build                                  # 出 wheel
 
 Shell 是 PowerShell；长输出用 `| Out-File` 存到 `.scratch/` 再 `read`。
 读文件用 `read` 工具，不用 `cat`。搜内容用 `grep` 工具。
+
+### 测量与转录的坑（2026-12-21 阶段 4 一天摔了六次，全部实测）
+
+**测量工具本身会撒谎。拿它去改代码之前先确认它量的是真的。**
+
+- **退出码不能在管道后面取**：`uv run docxmgr … | Select-Object -First 1` 之后的 `$LASTEXITCODE`
+  是管道提前终止后的值（曾显示 `assets` 在项目外退出 0，实际是 3）。用 `subprocess.run(...).returncode`。
+- **`python -I` 会忽略 `PYTHONIOENCODING`**：子进程 stdout 变 GBK，中文输出成乱码——曾把 4 行乱码写进
+  `cli.md`。要读中文输出就**不要加 `-I`**，并在写盘前断言 `"\ufffd" not in out`。
+- **读 pytest 的计数 / 选中项**：不要在 PowerShell 管道里拼（`Select-Object -Last 1` 取到空行、`2>&1`
+  后的 `Where-Object` 吃掉对象流）。用 Python `subprocess` 取原始文本再 `re.search(r"(\d+)/(\d+) tests? collected")`。
+- **反向验证每项必须独立**：改 → 测 → **字节还原并校验**。多步之间不还原，后面的"通过"是带着前面的缺陷跑出来的。
+  锚点带足上下文保证唯一（`assert s.count(old) == 1`），缩进数错就匹配不上。
+- **空结果不算通过**：反向验证后 pytest 没有正常结束（输出里既无 passed 也无 failed）= 没验证。
+- **断言先问"它失败得了吗"**：两样例的 `sample.svg` 内容完全相同，"各自嵌的是自己的图"这句话没有检验力。
+- **文档里的转录只能来自实跑**：手写的 oid / 大小 / 文件名会被实跑对照抓住。生成转录用 Python 脚本 +
+  `subprocess`，不要在 PowerShell 里内联含引号的内容（单引号会当字符串边界，`\"` 会原样写进文件）。

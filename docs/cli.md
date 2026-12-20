@@ -1,8 +1,8 @@
 # docxmgr 命令行参考
 
-> **状态：阶段 3 进行中。** `init` / `profile` / `rules` / `template` / `schema` / `lint` / `build` / `verify`
-> 已实现；`assets` / `review` / `versions` 目前是**占位**——只打印一行提示并返回 0，
-> 将在后续阶段实现，届时同步更新本文（见[第 12 节](#12-占位命令)）。
+> **状态：阶段 4 进行中。** `init` / `profile` / `rules` / `template` / `schema` / `lint` / `build` / `verify`
+> / `assets` 已实现；`review` / `versions` 目前是**占位**——只打印一行提示并返回 0，
+> 将在后续阶段实现，届时同步更新本文（见[第 13 节](#13-占位命令)）。
 >
 > 本文的每条命令、参数和示例输出都与代码逐条对账：`docx-manager 0.1.0`，2026-12-20。
 > 规则目录与退出码总表见 [error-codes.md](error-codes.md)，持续集成见
@@ -24,9 +24,9 @@
 | [`lint`](#9-docxmgr-lint源稿级检查) | 源稿级检查（默认只报告；`--fix` 做确定性修订） | 已实现 |
 | [`build`](#10-docxmgr-build构建-docx-与-pdf) | Markdown → DOCX（可选 PDF） | 已实现 |
 | [`verify`](#11-docxmgr-verify三级验收) | 源稿 / DOCX / PDF 三级验收（分开报告，列出未验证项） | 已实现 |
-| [`assets`](#12-占位命令) | 资源清单：list / check / deps | 占位，阶段 4 |
-| [`review`](#12-占位命令) | 审阅稿导出与来稿回收 | 占位，阶段 5 |
-| [`versions`](#12-占位命令) | 版本索引 | 占位，阶段 5 |
+| [`assets`](#12-docxmgr-assets资源清单list--check--deps) | 资源清单：list / check / deps（按需拉取、仅看 Markdown 的预检） | 已实现 |
+| [`review`](#13-占位命令) | 审阅稿导出与来稿回收 | 占位，阶段 5 |
+| [`versions`](#13-占位命令) | 版本索引 | 占位，阶段 5 |
 | [`profile`](#5-docxmgr-profile查看规范包) | 查看规范包：list / show / diff | 已实现 |
 | [`rules`](#6-docxmgr-rules规则目录) | 规则目录：list / describe / explain / export | 已实现 |
 | [`template`](#7-docxmgr-template排版基准模板) | 排版基准模板：build / check / measure / show | 已实现 |
@@ -42,7 +42,7 @@ docxmgr [全局选项] COMMAND [ACTION] [参数]
   `docxmgr rules explain TEXT/DASH --format json` 报 `unrecognized arguments` 并以 2 退出，
   必须写成 `docxmgr --format json rules explain TEXT/DASH`。
 - 需要项目上下文的命令（`rules explain`、`template check`、`profile show` 的项目模式、`lint`、`build`、
-  `verify`、全部占位命令）
+  `verify`、`assets`、全部占位命令）
   用 `-C DIR` 指定项目目录；不指定时从当前目录**向上**查找清单文件，所以在项目的子目录里运行也可以。
   清单文件名是 `document.toml`（也接受 `docxmgr.toml`）。
 - `profile` / `rules` / `template` / `schema` 必须带 ACTION，否则以 2 退出。
@@ -89,7 +89,8 @@ docxmgr [全局选项] COMMAND [ACTION] [参数]
   输出诊断加四个附加字段，`github` 下只输出注解（没有诊断时是一个空行）。
 - `rules export` 的 `--format` 是它**自己的**子命令选项（`json` / `markdown`），与全局选项无关。
 
-**`--quiet`。** 压掉的是提示性行：`init` 的两行、占位命令的提示行、`schema export -o` 的
+**`--quiet`。** 压掉的是提示性行：`init` 的两行、占位命令的提示行、`assets` 文本格式的说明行
+（`list` 的"图片依赖（按部件…）"、`deps` 的结论、`check --markdown-only` 的提醒）、`schema export -o` 的
 "schema 已导出 → …"、`template measure -o` 的"已写出 …"、`template build` 与 `build` 的"已生成 …"、
 `build` 的"未验证 …"、`lint --fix` 的"将修订 / 已修订 …"、`verify` 的"已验证级别：…"与"未验证项："。
 结果本身（列表、JSON、测量报告、诊断与摘要行）照常输出。`--format json` / `github` 下这些提示行
@@ -260,9 +261,9 @@ docxmgr rules export [--format {json,markdown}] [-o OUTPUT]
 ```
 
 每条规则有两种状态：**active** 是已有检查实现、会触发；**planned** 是已登记、将在对应阶段实现，
-现在不会触发。`docx-manager 0.1.0` 共 155 条，其中 105 条 active（`rules list` 默认只列这些，加
+现在不会触发。`docx-manager 0.1.0` 共 156 条，其中 113 条 active（`rules list` 默认只列这些，加
 `--all` 才列全）：配置层 16 条 `CFG/`，加上 `lint`、`build`、`verify` 在解析、编号、文字检查、
-渲染、资产链路与产物 / 版面检查上实际触发的 89 条；其余 50 条 planned。每条规则当前的状态以
+渲染、资产对账与产物 / 版面检查上实际触发的 97 条；其余 43 条 planned。每条规则当前的状态以
 `rules list` 与 [error-codes.md](error-codes.md) 为准。
 
 ### 6.1 `rules list`
@@ -1175,7 +1176,7 @@ docxmgr verify [--levels LEVELS] [--build] [--pdf] [--backend {word,libreoffice,
 产物级是拿 `.docx` 与**源稿**对账的，所以拿一份不是由这份源稿生成的 Word 文档来验（或者忘了
 重新构建），缺什么会逐项报出来。版面级目前实现的只有上表 4 条；
 `PDF/CAPTION-SEPARATED`、`PDF/EQUATION-SPLIT`、`PDF/OUT-OF-MARGIN`、`PDF/FONT-NOT-EMBEDDED`
-已登记、尚未实现，**"pdf 级通过"不等于版面全对**（第 14 节）。
+已登记、尚未实现，**"pdf 级通过"不等于版面全对**（第 15 节）。
 
 ### 11.2 示例
 
@@ -1223,7 +1224,7 @@ docx:word/document.xml#//w:instrText[contains(., "TOC")] [info] DOCX/TOC-FIELD: 
 要么由 `--build --pdf` 现场生成。只要 pdf 级没执行，就附带一条 `PDF/NOT-VERIFIED`（warn）——
 这是 ADR 005 要求的诚实标注：没验过的级别不许在报告里装作验过。
 
-**示例 3：改了稿忘了重新构建。** 第 13 节新建的 `my-report` 构建过一次之后，在
+**示例 3：改了稿忘了重新构建。** 第 14 节新建的 `my-report` 构建过一次之后，在
 `body/01_overview.md` 末尾追加一小节，带一个行内公式和一个行间公式（`设 $x = 1$，则` 与
 `$$ y = x^2 $$ {#eq:extra}`），不重新构建直接 `verify`：
 
@@ -1411,7 +1412,7 @@ docx:word/document.xml#//w:instrText[contains(., "TOC")] [info] DOCX/TOC-FIELD: 
   - pdf 级（未要求）
 ```
 
-`--pdf` 的帮助文字写的是"同时导出 PDF 并跑 pdf 级"，与实际不符（第 14 节）；要跑 pdf 级请
+`--pdf` 的帮助文字写的是"同时导出 PDF 并跑 pdf 级"，与实际不符（第 15 节）；要跑 pdf 级请
 显式写 `--levels source,docx,pdf`。
 
 ### 11.5 `--require`：把验收变成门槛
@@ -1452,7 +1453,7 @@ pdf:page1 [info] PDF/PAGE-COUNT: PDF 共 11 页（后端 word）
 
 两个细节：`--require` 点名的级别不在 `--levels` 里时不会自动补跑，直接判失败；级别名拼错
 （`--require nope`）退出 3，但报告照常出——它是检查全部跑完之后才校验的，不像 `--levels`
-拼错那样立刻退出（第 14 节）。
+拼错那样立刻退出（第 15 节）。
 
 ### 11.6 目录是有意保留的占位：交付 `.docx` 前按 F9
 
@@ -1612,27 +1613,215 @@ docx:word/document.xml#//w:instrText[contains(., "TOC")] [info] DOCX/TOC-FIELD: 
 耗时行夹在"已验证级别"与"未验证项"之间，属于提示性行：`--quiet` 压得掉，也不影响退出码。
 `--format json` 下没有这一行，改出 `timings_ms` 字段。
 
-## 12. 占位命令
+## 12. `docxmgr assets`：资源清单 list / check / deps
+
+**用途。** 回答三个问题：Markdown 引用了哪些图片（`list`）、它们在磁盘上是不是本体
+（`check`）、要拉哪些才能构建（`deps`）。"文件存在"**不等于**"文件是本体"——Git LFS
+没拉下来时磁盘上只有一百多字节的指针文件，它也存在。资源与 LFS 的完整说明见
+[assets-and-lfs.md](assets-and-lfs.md)。
+
+三个子命令都**不联网、不 clone、不读仓库凭据**，默认只用本地资源。
+
+### 参数
+
+| 参数 | 适用 | 含义 |
+|---|---|---|
+| `--markdown-only` | 三个子命令 | 只读 Markdown，不碰磁盘：不检查文件是否存在、是否为 LFS 指针 |
+| `--part ID` | 三个子命令 | 只看指定部件；可重复。匹配不到任何部件按用法错误退出 3 |
+
+`--format`（`text` / `json` / `github`）是**全局选项**，放在子命令之前（第 2 节）。
+不带子命令只打印用法，退出 3。
+
+### `assets list`：按项目 / 章列出依赖
+
+每个部件一节，逐行列出引用处（`:行号`）、图片路径、asset ID；只给**有问题**的状态加标签
+（`[LFS 指针（本体未拉取）]`、`[不存在]`），没进清单的标 `（未登记）`。同一个文件被多处
+引用时按引用处逐行列出：
+
+```console
+> uv run docxmgr -C examples/acceptance-report assets list
+图片依赖（按部件；共 2 个文件，3 个部件引用）
+body/01_overview.md
+  :5    assets/sample.svg  asset fig-arch
+body/02_method.md
+  :42   assets/step_response.png  asset fig-step
+  :43   assets/step_response.png  asset fig-step
+body/03_results.md
+  :19   assets/step_response.png  asset fig-step
+```
+
+清单里登记了但没有任何 Markdown 引用的，列在最后。
+
+### `assets check`：依赖预检
+
+跑一遍资产对账（清单 ↔ 磁盘 ↔ Markdown）并输出诊断——与 `lint` 报的是**同一套**规则
+（`ASSET/LFS-POINTER`、`ASSET/MISSING`、`ASSET/HASH-MISMATCH`、`ASSET/UNREGISTERED`、
+`ASSET/UNUSED`、`ASSET/SVG-FONT-MISSING` 等），不渲染。退出码随诊断：有 error 退出 1。
+
+```console
+> uv run docxmgr -C examples/acceptance-report assets check
+0 error, 0 warn, 0 info
+```
+
+`ASSET/LFS-POINTER` 的消息带四样定位信息——asset ID、路径、预期类别、本体大小——`建议` 里是
+只拉**这一个**路径的命令：
+
+```console
+body/02_method.md:42 [error] ASSET/LFS-POINTER: 文件是 Git LFS 指针而非本体：assets/step_response.png（asset fig-step），预期 image/png，本体 0.5 MB（期望：真实图片内容（二进制）；建议：git lfs pull --include="assets/step_response.png"  （oid sha256:3f7a1c9e5b2d…））
+```
+
+`ASSET/MISSING` 的建议**按事实分两种**，不是一律叫人拉取：
+
+| 项目 `.gitattributes` | 建议 | 理由 |
+|---|---|---|
+| 有 `filter=lfs` 规则盖到这个文件 | `git lfs pull --include="<路径>"` | 文件在 LFS 里，没拉下来 |
+| 没有 | 补上文件（它不在项目的 .gitattributes LFS 规则里，拉取没有用） | 文件不在多半是漏加了；叫人去拉取是误导 |
+
+`.gitattributes` 里写着 `*.png filter=lfs …`、`not_yet.png` 没拉下来的实跑：
+
+```console
+body/03_results.md:27 [error] ASSET/MISSING: 图片文件不存在：assets/not_yet.png（期望：存在 assets/not_yet.png；建议：git lfs pull --include="assets/not_yet.png"）
+```
+
+### `assets deps`：资源依赖清单
+
+`--format json` 时输出机器可读的清单：每个图片的 `path` / `asset_id` / `used_by`（文件与行号）/
+`state`（`ok` / `pointer` / `missing` / `unknown`）/ `media_type` / `pointer_size` / `license`，
+外加 `registered_unused`（登记了没人用）、`need_pull`（待补拉的路径）与 `pull_command`。
+`pull_command` 把所有 LFS 指针汇总成**一条**命令，只拉缺的，不拉全库：
+
+```console
+> uv run docxmgr --format json -C <带指针图的项目> assets deps
+{
+  "command": "assets",
+  "markdown_only": false,
+  "assets": [
+    {
+      "path": "assets/not_yet.png",
+      "asset_id": null,
+      "used_by": [
+        {
+          "file": "body/03_results.md",
+          "line": 27
+        }
+      ],
+      "state": "missing",
+      "media_type": null,
+      "pointer_size": null,
+      "license": null
+    },
+    {
+      "path": "assets/step_response.png",
+      "asset_id": "fig-step",
+      "used_by": [
+        {
+          "file": "body/02_method.md",
+          "line": 42
+        },
+        {
+          "file": "body/02_method.md",
+          "line": 43
+        },
+        {
+          "file": "body/03_results.md",
+          "line": 19
+        }
+      ],
+      "state": "pointer",
+      "media_type": null,
+      "pointer_size": 482130,
+      "license": "proprietary"
+    }
+  ],
+  "registered_unused": [],
+  "need_pull": [
+    "assets/step_response.png"
+  ],
+  "pull_command": "git lfs pull --include=\"assets/step_response.png\""
+}
+```
+
+默认的文本格式只给结论：
+
+```console
+> uv run docxmgr -C <带指针图的项目> assets deps
+图片依赖 3 个；清单里没人引用的 0 个
+需要补拉 1 个 LFS 对象（只拉这些，不拉全库）：
+  git lfs pull --include="assets/step_response.png"
+  git lfs pull --include="assets/step_response.png"
+```
+
+没有待补拉的 LFS 对象时最后一行换成"没有待补拉的 LFS 对象。"
+
+### `--markdown-only`：仅看 Markdown
+
+不碰磁盘。新人刚克隆、还没拉 LFS，甚至素材目录都还没同步时，先知道"这个项目要哪些图"：
+
+```console
+> uv run docxmgr --format json -C <带指针图的项目> assets deps --markdown-only
+{
+  "markdown_only": true,
+  "need_pull": [],
+  "pull_command": null,
+  "states": [
+    "unknown"
+  ]
+}
+```
+
+此时 `assets list` 不加任何状态标签。`assets check --markdown-only` **不产生任何诊断**——它只收集
+引用，不做对账，所以连没登记的图也不报；只多打一行提醒：
+
+```console
+仅看 Markdown：不检查文件是否存在、是否为 LFS 指针（去掉 --markdown-only 做完整预检）
+0 error, 0 warn, 0 info
+```
+
+**它不是"通过"。** 拿到 LFS 本体之前请去掉这个选项再预检一次。
+
+### 与 `lint` / `build` 的关系
+
+资产对账有两个入口：`lint`，以及 `build`（`build` 不跑 lint，所以渲染前自己对一遍）。
+`verify --build` 两个都跑，同一个项目对象只对账一次，同一张图不会报两条。渲染层遇到拿不到
+本体的图只静默跳过，**诊断统一由对账报**；它只报转换时才知道的 `ASSET/SVG-UNSAFE` /
+`SVG-EXTERNAL` / `CONVERTER-MISSING` / `CONVERT-FAILED`。
+
+`build` 遇到指针图或缺失的图报 error、退出 1，但**其它图片与正文照常生成**。
+
+**已知缺陷（待修）：此时 `build/` 里的产物会被覆盖。** `build` 只在**配置阶段**拦截 error；
+渲染阶段攒下的资产 error 不阻止写盘，上一次的有效产物被一个缺图的版本替换。实测：先正常构建
+（61657 B，4 张图），把一张图换成 LFS 指针再 `build` → 退出 1，产物变成 53231 B、只剩 1 张图。
+需要保留上一次产物时先备份 `build/`。`--keep-going` 的帮助文字"默认有 error 不写出"目前只对
+配置错成立。
+
+### `--part` 过滤
+
+```console
+> uv run docxmgr -C examples/acceptance-report assets list --part nope
+错误：--part 没有匹配到任何部件
+```
+
+退出 3。部件 ID 见 `document.toml` 的 `[[parts]]`（或 `assets list` 输出里的文件名对应的部件）。
+## 13. 占位命令
 
 以下命令目前只注册了名字，**尚不做事**：
 
 | 命令 | 已定的参数 | 实现阶段 |
 |---|---|---|
-| `assets` | 无（计划 list / check / deps） | 阶段 4 |
 | `review` | 无 | 阶段 5 |
 | `versions` | 无 | 阶段 5 |
 
 它们都要求在项目内运行：找不到项目时退出码 3；在项目内只打印一行提示并返回 0：
 
 ```console
-> uv run docxmgr -C examples/acceptance-report assets
-docxmgr assets：将在后续阶段实现；当前项目 <项目目录的绝对路径>
+> uv run docxmgr -C examples/acceptance-report review
+docxmgr review：将在后续阶段实现；当前项目 <项目目录的绝对路径>
 ```
 
 **返回 0 不代表检查通过。** 占位命令既不加载也不校验项目，`document.toml` 写坏了照样返回 0。
 加 `--quiet`（或 `--format json` / `github`）时连提示行也不打印。
 
-## 13. 常用组合
+## 14. 常用组合
 
 **新建 → lint → build → verify。** 四条命令都已可用。下面是在装有 Word 的机器上从零跑一遍的
 完整输出（`init` 每次生成的模板 sha256 不同；路径按惯例写成占位）：
@@ -1734,7 +1923,7 @@ uv run docxmgr schema export -o schemas
 uv run docxmgr schema export --only document
 ```
 
-## 14. 已知限制（2026-12-20 对账）
+## 15. 已知限制（2026-12-20 对账）
 
 与 ADR 对照时尚未落地、或行为容易误解的地方；上文对应位置都有说明，这里集中列出：
 

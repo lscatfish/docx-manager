@@ -2,11 +2,11 @@
 
 > **Markdown 为唯一主稿的 Word 报告管理器。** 多人 + AI 协作写技术报告：受限 Markdown 进 Git 审核合并 → 构建成样式稳定的 DOCX/PDF → 队友用 Word 审阅 → 三方核对回收成候选补丁，人批准后合回 Markdown。
 >
-> 状态：**阶段 3 完成**：`lint`/`build`/`verify` 已实现；阶段 0/2 已打 tag（`stage-0`、`stage-2`），阶段 3 待打 tag。
+> 状态：**阶段 4 进行中**：`lint`/`build`/`verify`/`assets` 已实现；阶段 0/2/3 已打 tag（`stage-0`、`stage-2`、`stage-3`）。
 
 - [写作指南（一页）](docs/authoring-guide.md) · [受限 Markdown 规格](docs/markdown-spec.md) · [错误编号表](docs/error-codes.md) · [CLI 参考](docs/cli.md)
 - 设计决策：[ADR 列表](docs/decisions/) · 规范登记：[rule-registry](docs/rule-registry.md) · 资源与 LFS：[assets-and-lfs](docs/assets-and-lfs.md)
-- 阶段报告：[阶段 0 勘察](docs/stage-0/README.md) · [阶段 1](docs/stage-1/README.md) · [阶段 2](docs/stage-2/README.md) · [阶段 3](docs/stage-3/README.md)
+- 阶段报告：[阶段 0 勘察](docs/stage-0/README.md) · [阶段 1](docs/stage-1/README.md) · [阶段 2](docs/stage-2/README.md) · [阶段 3](docs/stage-3/README.md) · [阶段 4](docs/stage-4/README.md)
 - 代理操作手册（硬约束与工作流）：[AGENTS.md](AGENTS.md) · [工作日志](docs/work-log.md)
 
 ## 安装（uv，Python 3.14）
@@ -24,6 +24,7 @@ cd my-report
 uv run docxmgr lint            # 源稿检查（只报告，不改字）          —— 已实现
 uv run docxmgr build --pdf     # Markdown → build/<id>.docx + PDF   —— 已实现
 uv run docxmgr verify --levels source,docx,pdf --backend word   # 三级验收 —— 已实现
+uv run docxmgr assets deps        # 图片依赖清单；LFS 本体没拉下来时给出只拉缺的那条命令 —— 已实现
 ```
 
 正文只写受限 Markdown：标题带稳定 ID、图题写在 `![这里](路径)`、表题写在表格下一行 `: 这里`、公式 `$$…$$ {#eq:id}`、引用 `[@fig:id]` / `[@T1]`。编号全部自动生成，正文里不写显示号。
@@ -41,7 +42,7 @@ uv run docxmgr verify --levels source,docx,pdf --backend word   # 三级验收 �
 ## 开发
 
 ```bash
-uv run pytest -q          # 179 passed
+uv run pytest -q          # 201 passed
 uv run ruff check . && uv run ruff format --check .
 ```
 
