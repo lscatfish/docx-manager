@@ -81,3 +81,37 @@ def test_measure_reports_page_and_styles(tmp_path: Path):
     text = measure_document(tmp_path / "templates" / "base.docx")
     assert "210.0×297.0" in text or "210" in text
     assert "`Heading 1`" in text and "template.toml 草稿" in text
+
+
+def test_ooxml_numeric_attributes_are_integers(tmp_path: Path):
+    """OOXML 的 w:sz/w:spacing/w:ind 等度量属性必须是整数（ST_HpsMeasure/ST_SignedTwipsMeasure）。
+    10.5 磅曾写成 w:sz="21.0"，Word 行为未定义且 template show 崩溃。"""
+    import re
+    import zipfile
+
+    init_project(tmp_path)
+    xml = (
+        zipfile.ZipFile(tmp_path / "templates" / "base.docx")
+        .read("word/styles.xml")
+        .decode("utf-8")
+    )
+    for attr in (
+        "w:sz",
+        "w:szCs",
+        "w:before",
+        "w:after",
+        "w:line",
+        "w:left",
+        "w:hanging",
+        "w:firstLine",
+    ):
+        for v in re.findall(rf'{attr}="([^"]+)"', xml):
+            assert re.fullmatch(r"-?\d+", v), f"{attr}={v!r} 不是整数"
+
+
+def test_template_show_runs_on_generated_docx(tmp_path: Path, capsys):
+    from docxmgr.cli import main
+
+    init_project(tmp_path)
+    assert main(["template", "show", str(tmp_path / "templates" / "base.docx")]) == 0
+    assert "Body Text" in capsys.readouterr().out

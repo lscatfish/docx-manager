@@ -18,7 +18,7 @@ name = "en-technical-report"
 # Typesetting base template: generated from templates/base.toml (declarative spec); sha256 guards against silent replacement
 [template]
 path = "templates/base.docx"
-sha256 = "c51103f2bcb15f5f6bf1de6073b3d755d02bc66a56c7fb00208f0c5aedc4f313"
+sha256 = "dc94148e9382f061a6a0e7b4af8f257b4fe1b1d8621bf431502439f0849f738e"
 spec = "templates/base.toml"
 
 # Cover / header metadata: free keys; the cover role uses them in the order of profile [cover.fields]

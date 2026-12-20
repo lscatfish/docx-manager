@@ -61,16 +61,21 @@ def main(argv: list[str] | None = None) -> int:
         parser.print_help()
         return OK
     try:
-        if getattr(ns, "needs_project", False):
+        mode = getattr(ns, "needs_project", False)
+        if mode:
             start = ns.project or Path.cwd()
             root = find_project_dir(start)
             if root is None:
-                print(
-                    f"错误：{start} 及其上级目录中没有 document.toml（docxmgr init 可创建）",
-                    file=sys.stderr,
-                )
-                return 3
-            ns.project_dir = root
+                if mode == "auto":
+                    ns.project_dir = None  # 处理器自行决定是否需要项目
+                else:
+                    print(
+                        f"错误：{start} 及其上级目录中没有 document.toml（docxmgr init 可创建）",
+                        file=sys.stderr,
+                    )
+                    return 3
+            else:
+                ns.project_dir = root
         return ns.handler(ns)
     except KeyboardInterrupt:  # pragma: no cover
         return INTERNAL

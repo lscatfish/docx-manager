@@ -24,7 +24,7 @@ def register(sub: argparse._SubParsersAction) -> None:
     q = gp.add_parser("check", help="核对 profile 样式映射与模板是否匹配")
     q.add_argument("--docx", type=Path, help="模板 .docx（默认项目的基准模板）")
     q.add_argument("--profile", help="内置 profile 名或 .toml 路径（默认项目生效的 profile）")
-    q.set_defaults(handler=check, needs_project=False, needs_project_if_no_args=True)
+    q.set_defaults(handler=check, needs_project="auto")
     q = gp.add_parser("measure", help="测量参考 .docx 的有效格式，产出 template.toml 草稿")
     q.add_argument("docx", type=Path, help="参考文档（只读）")
     q.add_argument("-o", "--output", type=Path, help="草稿输出路径（默认 stdout）")
@@ -54,17 +54,9 @@ def check(ns: argparse.Namespace) -> int:
     import docx
 
     c = Collector()
-    if ns.docx is None and ns.profile is None:
-        # 无显式参数时按项目模式解析 -C
-        from ..cli import find_project_dir
-
-        start = ns.project or Path.cwd()
-        root = find_project_dir(start)
-        if root is not None:
-            ns.project_dir = root
     docx_path = ns.docx
     profile = None
-    if getattr(ns, "project_dir", None) and (ns.docx is None or ns.profile is None):
+    if getattr(ns, "project_dir", None):
         from ..project import load_project
 
         proj = load_project(ns.project_dir, c)

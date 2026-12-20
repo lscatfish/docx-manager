@@ -130,3 +130,69 @@ def test_project_rule_level_lock_is_reported(tmp_path: Path):
     )
     c, _ = load(tmp_path)
     assert "CFG/RULE-LEVEL-LOCKED" in ids(c, Severity.ERROR)
+
+
+# ---------- 子代理实测发现的 CLI 缺陷（回归）----------
+
+
+def test_profile_show_works_inside_project_without_name(tmp_path: Path, capsys):
+    """② profile show 的项目模式曾因 needs_project=False 失效。"""
+    init_project(tmp_path)
+    rc = _run(["-C", str(tmp_path), "profile", "show", "--section", "profile"])
+    assert rc == 0
+    assert "zh-technical-report" in capsys.readouterr().out
+
+
+def test_profile_show_outside_project_without_name_is_config_error(tmp_path: Path, capsys):
+    rc = _run(["-C", str(tmp_path), "profile", "show"])
+    assert rc == 3
+    assert "--name" in capsys.readouterr().err
+
+
+def test_template_check_accepts_partial_arguments(tmp_path: Path):
+    """③ 只给 --docx 或只给 --profile 都应能用项目上下文补齐另一个。"""
+    init_project(tmp_path)
+    docx = tmp_path / "templates" / "base.docx"
+    assert _run(["-C", str(tmp_path), "template", "check", "--docx", str(docx)]) == 0
+    assert _run(["-C", str(tmp_path), "template", "check", "--profile", "zh-technical-report"]) == 0
+
+
+def test_template_check_outside_project_without_both_is_usage(tmp_path: Path):
+    assert _run(["-C", str(tmp_path), "template", "check"]) == 2
+
+
+def test_rules_explain_surfaces_config_errors_and_exits_3(tmp_path: Path, capsys):
+    """④ 项目有 CFG 错误时 rules explain 曾退出 0 且不显示错误。"""
+    init_project(tmp_path)
+    m = tmp_path / "document.toml"
+    m.write_text(
+        m.read_text(encoding="utf-8") + '\n[overrides.rules."STRUCT/DUP-ID"]\nlevel = "off"\n',
+        encoding="utf-8",
+    )
+    rc = _run(["-C", str(tmp_path), "rules", "explain", "TEXT/QUOTE-STRAIGHT"])
+    out = capsys.readouterr().out
+    assert rc == 3
+    assert "生效级别：error" in out and "CFG/RULE-LEVEL-LOCKED" in out
+
+
+def test_init_force_overwrites_only_owned_files(tmp_path: Path):
+    """⑤ init --force 曾覆盖骨架里所有同名文件（含用户改过的正文）。"""
+    init_project(tmp_path, title="报告")
+    chapter = tmp_path / "body" / "01_overview.md"
+    chapter.write_text("# 我改过的章节 {#sec:mine}\n", encoding="utf-8")
+    (tmp_path / "README.md").write_text("my readme", encoding="utf-8")
+    (tmp_path / "document.toml").write_text("schema_version = 1\n", encoding="utf-8")
+    assert _run(["init", str(tmp_path), "--title", "报告", "--force"]) == 0
+    assert chapter.read_text(encoding="utf-8") == "# 我改过的章节 {#sec:mine}\n"
+    assert (tmp_path / "README.md").read_text(encoding="utf-8") == "my readme"
+    assert "zh-technical-report" in (tmp_path / "document.toml").read_text(encoding="utf-8")
+
+
+def test_init_cjk_title_gets_dated_id_and_latin_unchanged(tmp_path: Path):
+    """⑥ 纯中文标题曾得到无意义的 id "report"。"""
+    init_project(tmp_path / "a", title="设备验收报告")
+    assert (tmp_path / "a" / "document.toml").read_text(encoding="utf-8").count(
+        'id = "report-'
+    ) == 1
+    init_project(tmp_path / "b", title="Sensor Report", language="en")
+    assert 'id = "sensor-report"' in (tmp_path / "b" / "document.toml").read_text(encoding="utf-8")

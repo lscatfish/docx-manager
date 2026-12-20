@@ -1,0 +1,114 @@
+# docx-manager 持续集成。
+#
+# 任务书 docs/brief.md §6（生成、预览与检测）第 4 点：
+#   “Word 渲染 CI 单独跑；普通 CI 至少跑 AST、规则、引用、合并 fixture 和结构检查。”
+#
+# 落实为两个 job：
+#   tests        普通 CI。ubuntu-latest，不依赖任何渲染后端，必须保持绿色。
+#                跑全部不带 `word` 标记的 pytest 用例——AST、规则、引用、合并 fixture、
+#                结构检查随对应阶段的测试落地后自动纳入，不需要改本文件。
+#   word-render  Word 渲染 CI。windows-latest，`needs: tests`，只跑带 `word` 标记的用例，
+#                验证的是**真实 Word 版面**（COM：字段刷新、目录、PDF 导出）。这类检查在
+#                Linux 上跑不了，也不能拿纯 XML 或 LibreOffice 预览代替（ADR 005），所以单独成 job。
+#
+# Action 版本（2026-12-20 对照各仓库 release 核对）：
+#   - astral-sh/setup-uv@v6 基于 node20，而 GitHub 已宣布于 2026-09-23 从托管 runner 移除
+#     node20，不能再用；大版本浮动标签只到 v7，v8 起只有完整版本标签，这里钉 v10.4.2。
+#   - actions/upload-artifact@v4 同为 node20，用 v7。
+
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+# 最小权限：只需读取仓库内容
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    name: 普通 CI（ruff / pytest / build）
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: 检出仓库
+        uses: actions/checkout@v7
+
+      - name: 安装 uv
+        uses: astral-sh/setup-uv@v10.4.2
+        with:
+          enable-cache: true
+          # 与 pyproject.toml 的 build-system（uv_build>=0.12.0,<0.13.0）对齐；升级 uv 时两处一起改。
+          version: "0.12.x"
+
+      - name: 安装 Python 3.14
+        run: uv python install 3.14
+
+      - name: 安装依赖
+        # `word` extra 只有 pywin32，且带 `sys_platform == 'win32'` 标记：在 Linux 上解析为空，
+        # 是空操作，不会报错。两个 job 用同一条命令，以后改 extra 名时两处一起暴露。
+        run: uv sync --extra word
+
+      - name: ruff 静态检查
+        run: uv run ruff check .
+
+      - name: ruff 格式检查
+        run: uv run ruff format --check .
+
+      - name: pytest
+        run: uv run pytest -q
+
+      - name: 构建 wheel 与 sdist
+        run: uv build
+
+      - name: 上传 dist/
+        uses: actions/upload-artifact@v7
+        with:
+          name: "dist-${{ github.sha }}"
+          path: dist/
+          if-no-files-found: error
+
+  word-render:
+    name: Word 渲染 CI（真实 Word 版面）
+    # 必过：tests 绿了才跑；本 job 失败则整个工作流失败。
+    needs: tests
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - name: 检出仓库
+        uses: actions/checkout@v7
+
+      - name: 安装 uv
+        uses: astral-sh/setup-uv@v10.4.2
+        with:
+          enable-cache: true
+          version: "0.12.x"
+
+      - name: 安装 Python 3.14
+        run: uv python install 3.14
+
+      - name: 安装依赖（Windows 上 word extra 会装上 pywin32）
+        run: uv sync --extra word
+
+      - name: Word 渲染用例（pytest -m word；阶段 2 起有真实用例）
+        shell: pwsh
+        # pytest 在“选中 0 个用例”时退出码为 5（no tests ran）。阶段 1 仓库里还没有带
+        # `word` 标记的用例，这不是失败：只把 5 当通过并打一条 notice。
+        # 其余退出码（1 用例失败、2 被中断、3 内部错误、4 命令行错误）照常让本 job 失败——
+        # 所以不用 continue-on-error，那会连同真实失败一起放行。
+        #
+        # 注意：GitHub 托管的 windows 镜像不带桌面版 Word。阶段 2 真实用例落地时二选一：
+        #   (a) 把本 job 的 runs-on 换成装了 Word 的 self-hosted Windows runner；
+        #   (b) 用例在 Word 不可用时 pytest.skip，并在报告里明确列为“未验证”（ADR 005），
+        #       不允许把 skip 当成通过。
+        run: |
+          uv run pytest -q -m word -rs
+          $code = $LASTEXITCODE
+          if ($code -eq 5) {
+            Write-Host "::notice::没有带 word 标记的用例（pytest 退出码 5）；阶段 2 起有真实用例"
+            exit 0
+          }
+          exit $code

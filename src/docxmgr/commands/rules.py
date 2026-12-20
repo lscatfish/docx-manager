@@ -6,7 +6,7 @@ import argparse
 
 from .. import rules_builtin  # noqa: F401
 from ..commands import finish
-from ..diagnostics import Collector
+from ..diagnostics import Collector, emit
 from ..exitcodes import CONFIG, OK
 from ..rules import REGISTRY
 from ..rules_builtin import STATUS
@@ -84,6 +84,8 @@ def explain(ns: argparse.Namespace) -> int:
     proj = load_project(ns.project_dir, c)
     if proj is None:
         return finish(c, ns, command="rules explain")
+    # 项目配置有 error（如 CFG/RULE-LEVEL-LOCKED）时仍解析该规则，但必须把配置错误带给用户并以 3 退出
+    config_errors = c.has_error
     try:
         eff = proj.rules[ns.rule_id]
     except KeyError:
@@ -105,6 +107,7 @@ def explain(ns: argparse.Namespace) -> int:
                     "core_default": rd.default.value,
                     "category": rd.category,
                     "min_level": rd.min_level.value,
+                    "config_diagnostics": [d.to_dict() for d in c.items],
                 },
                 ensure_ascii=False,
                 indent=2,
@@ -116,7 +119,9 @@ def explain(ns: argparse.Namespace) -> int:
         print(f"  来源层　：{eff.origin}")
         print(f"  参数　　：{eff.params or rd.params or '{}'}")
         print(f"  核心默认：{rd.default.value}（类别 {rd.category}；最低 {rd.min_level.value}）")
-    return OK
+        if c.items:
+            emit(c, fmt=ns.format, command="rules explain")
+    return CONFIG if config_errors else OK
 
 
 def export(ns: argparse.Namespace) -> int:

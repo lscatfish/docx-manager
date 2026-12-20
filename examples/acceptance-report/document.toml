@@ -18,7 +18,7 @@ name = "zh-technical-report"
 # 排版基准模板：由 templates/base.toml（声明式规格）生成；sha256 防止母版被悄悄替换
 [template]
 path = "templates/base.docx"
-sha256 = "25801fbb877869301d3c8ed71f343eb338d070b8bea0034c9813be002784fd36"
+sha256 = "ea90197d6569f0517de3b009e68dcedac69e96380dd0c77972bf6b3bf09149d1"
 spec = "templates/base.toml"
 
 # 封面/页眉元数据：键自由；cover 角色按 profile [cover.fields] 的顺序取用

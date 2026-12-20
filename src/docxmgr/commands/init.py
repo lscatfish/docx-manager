@@ -15,11 +15,17 @@ from ..exitcodes import OK, USAGE
 from ..template.build import build_docx, load_spec
 
 SKIP = {"__init__.py", "__pycache__"}
+# init 拥有的文件：--force 时可覆盖；其余（正文、图片、README）永不覆盖用户内容
+OWNED = {"document.toml", "assets.toml", "references.toml", ".gitattributes", ".gitignore"}
+OWNED_DIRS = {"templates"}
 
 
 def _slugify(text: str) -> str:
     s = re.sub(r"[^A-Za-z0-9]+", "-", text).strip("-").lower()
-    return s or "report"
+    if s:
+        return s
+    # 非拉丁标题（如纯中文）无法生成有意义 slug：用 report + 日期，并提示用户 --id
+    return "report-" + date.today().strftime("%Y%m%d")
 
 
 def _walk(root):
@@ -87,15 +93,22 @@ def run(ns: argparse.Namespace) -> int:
     count = 0
     for rel, entry in _walk(root):
         out = target / rel
-        out.parent.mkdir(parents=True, exist_ok=True)
+        rel_posix = rel.replace("\\", "/")
+        owned = rel_posix in OWNED or rel_posix.split("/", 1)[0] in OWNED_DIRS
         if entry.name.endswith(".tmpl"):
+            dest = out.with_name(out.name[: -len(".tmpl")])
+            dest_posix = rel_posix[: -len(".tmpl")]
+            owned_tmpl = dest_posix in OWNED
+            # 只有 document.toml 属于 init 拥有；README.md 等一旦存在就不动
+            if dest.exists() and not (ns.force and owned_tmpl):
+                continue
+            out.parent.mkdir(parents=True, exist_ok=True)
             text = entry.read_text(encoding="utf-8")
             for k, v in subs.items():
                 text = text.replace(k, v)
-            out.with_name(out.name[: -len(".tmpl")]).write_text(
-                text, encoding="utf-8", newline="\n"
-            )
-        elif not out.exists() or ns.force:
+            dest.write_text(text, encoding="utf-8", newline="\n")
+        elif not out.exists() or (ns.force and owned):
+            out.parent.mkdir(parents=True, exist_ok=True)
             out.write_bytes(entry.read_bytes())
         count += 1
     note(ns, f"已初始化项目 {pid} → {target}（{count} 个文件；模板 sha256 {sha[:12]}…）")

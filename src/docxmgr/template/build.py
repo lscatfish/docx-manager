@@ -74,6 +74,11 @@ def _twips_pt(pt: float) -> int:
     return round(pt * 20)
 
 
+def _half_pt(pt: float) -> int:
+    """OOXML w:sz / w:szCs 为半磅整数（ST_HpsMeasure）；10.5 磅 → 21。"""
+    return round(pt * 2)
+
+
 def _twips_mm(mm: float) -> int:
     return round(mm * 56.6929134)
 
@@ -112,8 +117,8 @@ def build_docx(spec: dict, out: Path) -> str:
             "w:cs": d["latin"],
         },
     )
-    _sub(rpr_def, "w:sz", **{"w:val": d["size_pt"] * 2})
-    _sub(rpr_def, "w:szCs", **{"w:val": d["size_pt"] * 2})
+    _sub(rpr_def, "w:sz", **{"w:val": _half_pt(d["size_pt"])})
+    _sub(rpr_def, "w:szCs", **{"w:val": _half_pt(d["size_pt"])})
     _sub(rpr_def, "w:lang", **{"w:val": d["lang"], "w:eastAsia": d["lang"], "w:bidi": "ar-SA"})
 
     # ---- Normal：关闭中西文自动间距，避免"没写空格却显宽" ----
@@ -198,9 +203,9 @@ def _add_numbering(doc, n: dict, idx: int, d: dict) -> int:
             "w:ind",
             **{
                 "w:leftChars": str(left_chars * 100),
-                "w:left": str(left_chars * d["size_pt"] * 20),
+                "w:left": str(_twips_pt(left_chars * d["size_pt"])),
                 "w:hangingChars": str(n["hanging_chars"] * 100),
-                "w:hanging": str(n["hanging_chars"] * d["size_pt"] * 20),
+                "w:hanging": str(_twips_pt(n["hanging_chars"] * d["size_pt"])),
             },
         )
         rpr = _sub(lvl_el, "w:rPr")
@@ -241,8 +246,8 @@ def _write_style(doc, s: dict, numbering_ids: dict[str, int], d: dict) -> None:
     fonts.set(qn("w:hAnsi"), latin)
     fonts.set(qn("w:eastAsia"), east)
     fonts.set(qn("w:cs"), latin)
-    _get_or_add(rpr, "w:sz").set(qn("w:val"), str(size * 2))
-    _get_or_add(rpr, "w:szCs").set(qn("w:val"), str(size * 2))
+    _get_or_add(rpr, "w:sz").set(qn("w:val"), str(_half_pt(size)))
+    _get_or_add(rpr, "w:szCs").set(qn("w:val"), str(_half_pt(size)))
     for attr in ("asciiTheme", "hAnsiTheme", "eastAsiaTheme", "cstheme"):
         if fonts.get(qn("w:" + attr)) is not None:
             del fonts.attrib[qn("w:" + attr)]
