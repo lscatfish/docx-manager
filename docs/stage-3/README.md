@@ -12,6 +12,7 @@
 |---|---|---|
 | 历史 bug 回归集绿 | 8 条金样全绿，对应阶段 0 勘察出的旧实现缺陷 #6/#7/#9/#10 + 编号稳定性 | `uv run pytest tests/test_historical_regressions.py -q` |
 | 错误有位置 | **三级各有各的坐标**：源稿级 `file:line`（全部 fixture 的 51 条 lint 诊断 0 条无行号）；产物级 `docx:word/document.xml#/w:p[21]`、`docx:word/styles.xml#/w:style[…]`；渲染级 `pdf:page3`。verify 的 21 条规则以前全是 `<no location>`。两条元测试守住 | `uv run pytest -k "line_number or carry_line or has_a_location" -q` |
+| 不出现假的"已验" | 渲染失败 + 旧 PDF 在场 → pdf 不进"已验证"、未验证项带真实原因、`--require pdf…` 与 `--strict` 退出 1；后端只来自事实（本次渲染或指纹对得上的构建记录），不来自用户的 `--backend`。5 条回归测试，不需要真实后端 | `uv run pytest tests/test_verify_stale_pdf.py -q` |
 | JSON / 文本 / GitHub 输出 | `--format json` 每条带 `rule_id` / `severity` / `location` / `expected` / `suggestion`；`github` 对源稿级产出可点击的 `file=,line=` 注解 | `uv run docxmgr --format json -C <项目> lint` |
 | 格式和版式分层 | source（lint）/ docx（OOXML）/ pdf（已知后端）三级分开报告，不互相替代，**输出按此顺序**；始终有"未验证项"栏 | `uv run docxmgr -C examples/acceptance-report verify --levels source,docx,pdf --backend word` |
 | 实现确定性规则、测试 | 155 条登记：**105 active** / 50 planned；active 且可自动修 15 条，与 `--fix` 实现一一对应（元测试） | `uv run docxmgr rules list` |
@@ -96,6 +97,25 @@
 | 16 | **verify 的 21 条规则诊断全是 `<no location>`** | `verify.py` 从不构造 `Location`；lint 侧的位置元测试覆盖不到产物级 | 子代理实跑 `--format github` |
 | 17 | PDF 级诊断排到 DOCX 级**前面** | `Collector.sorted()` 把 `part` 与 `page` 当两个独立维度，PDF 的 `part` 为空排最前 | 修 #16 时实跑 |
 | 18 | 规则描述里写着"如'课题组'" | 文案把某个团队的用词偏好带进通用包；H5/H6 以前只靠手工扫、且只扫 fixtures | H6 扫描 |
+| 19 | **渲染失败时把旧 PDF 报成"已验证"，还标成用户要求的后端**；`--require pdf:X` 与 `--strict` 都放行 | 把"文件存在"当成"本次生成"（H9 保证旧产物还在），又把用户的 `--backend` 当成来源声明（那是意图不是事实）；`build_project` 自己吞掉 `RenderBackendError`，verify 里的 `except` 永远走不到 | 子代理实跑 |
+| 20 | **`build.json` 从来没人写**——"从记录推断后端"是死代码 | 实际是照抄 `--backend`：产物由 Word 渲染、用户写 libreoffice，报告就写 libreoffice | 修 #19 时读代码 |
+| 21 | **改稿后只 `build` 不带 `--pdf`，旧 PDF 给新稿"验收通过"** | PDF 指纹对得上但 DOCX 已重新生成——PDF 对应的是旧版面。只核 PDF 不核 DOCX | 子代理读 diff 推出，实测证实 |
+
+### #19–21：验收工具不能撒谎（ADR 005）
+
+这是阶段 3 抓到的最严重一类缺陷，值得单独说。ADR 005 的承诺是"缺 Office 时不会出现'PDF 已验'的字样"；而修复前的实际行为是：**一份由 Word 渲染的旧 PDF，冒充成 LibreOffice 的产物通过了验收**，同一份报告的"未验证项"里还写着"PDF 渲染（无可用后端）"，退出 0。
+
+根因是把三件不同的事混为一谈：
+
+| 事实 | 以前的取法 | 错在哪 |
+|---|---|---|
+| 文件是否存在 | `pdf_path.is_file()` | H9 保证失败时旧产物原样留着，所以它**几乎永远为真** |
+| 本次是否真的渲染 | （没问） | 权威信号是 `result.pdf_path is None` |
+| 谁渲染的 | 用户的 `--backend` | 那是**意图**；事实只有两个来源：本次渲染、构建时写下的记录 |
+
+修法：`--build` 时只认本次构建的事实；`build --pdf` 成功后真正写出 `build/<id>.build.json`（后端、页数、DOCX 与 PDF 的 sha256）；不带 `--build` 时后端只从这份记录读，且 **PDF 与 DOCX 两个指纹都对上**才采信。两条关键回归测试都做过反向验证（撤掉对应修复恰好各自变红），且不需要真实的 Word / LibreOffice。
+
+**教训**：两个各自正确的原则撞在一起时（H9 保留旧产物、ADR 005 诚实标注），要看清它们各自守护的是什么，而不是让一个去迁就另一个。这里 H9 守护的是"失败不毁掉好产物"，不是"旧产物可以冒充新产物"。
 
 ### 一次方向性错误（已回退）
 
@@ -108,6 +128,7 @@
 - **随 profile 变化的修订不能写死**（H6）：单位间距的 `--fix` 按 profile `[text]` 的三组单位生成，不写进静态表。
 - **段落级判定每段只判一次**，不按文本节点。
 - **H5/H6 由测试守住整个发布面**：扫 `src/` + `examples/` + `tests/`。范围按实测划定——`uv build` 出的 wheel 只有 `docxmgr/`，`docs/` 不进。
+- **验收证据必须来自事实，不来自意图**（#19–21）：`--backend` 只在 `--build` 时是"用谁渲染"；不带 `--build` 时它不构成来源声明。不带 `--build` 想验现成 PDF，只能靠生成它的那次 `build` 留下的记录，且 PDF 与 DOCX 指纹都要对上；手工放入或换过的一律按未知来源处理。
 
 ## 8. 已知限制（诚实标注）
 
