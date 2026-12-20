@@ -1,0 +1,79 @@
+# docx-manager project manifest. All paths are relative to this file; save as UTF-8 + LF.
+# Docs: docs/markdown-spec.md (syntax), docs/authoring-guide.md (one-page guide)
+# TOML note: top-level keys must come before any [table].
+schema_version = 1
+
+# Files/directories that are not manuscript sources (notes, drafts)
+ignore = []
+
+[project]
+id = "{{id}}"
+title = "{{title}}"
+language = "en-US"
+
+# Profile: `name` selects a built-in profile (docxmgr profile list), or use `path` for a custom file
+[profile]
+name = "{{profile}}"
+
+# Typesetting base template: generated from templates/base.toml (declarative spec); sha256 guards against silent replacement
+[template]
+path = "templates/base.docx"
+sha256 = "{{template_sha}}"
+spec = "templates/base.toml"
+
+# Cover / header metadata: free keys; the cover role uses them in the order of profile [cover.fields]
+[meta]
+title = "{{title}}"
+subtitle = ""
+report_no = ""
+author = ""
+client = ""
+date = "{{date}}"
+
+[assets]
+manifest = "assets.toml"
+root = "assets"
+path_base = "file"        # file = image paths relative to the .md file; root = relative to project root
+
+[references]
+file = "references.toml"
+
+# ---- Project-level overrides (optional) ----
+[overrides]
+# [overrides.rules."TEXT/ABBREV-FIRST-USE"]
+# level = "warn"
+# [overrides.abbreviations]
+# known = ["MBD", "HIL"]
+
+# ---- Document parts, in order; roles come from profile.roles (docxmgr profile show) ----
+[[parts]]
+role = "cover"
+
+[[parts]]
+role = "abstract"
+id = "abstract"
+source = "front/abstract.md"
+
+[[parts]]
+role = "toc"
+
+[[parts]]
+role = "body"
+id = "ch-overview"
+source = "body/01_overview.md"
+
+[[parts]]
+role = "appendix"
+id = "app-checklist"
+source = "appendix/a_checklist.md"
+label = "A"
+
+# Uncomment when references are needed (entries go into references.toml)
+# [[parts]]
+# role = "bibliography"
+
+# More chapters
+# [[parts]]
+# role = "body"
+# id = "ch-method"
+# source = "body/02_method.md"

@@ -1,0 +1,259 @@
+# 通用中文技术报告基线 profile。
+# 注意：这是“基线”，不宣称适合所有项目；项目可用 [overrides] 或自定义 profile 覆盖。
+# 类别标注：版式/字体为 TEMPLATE 类参考值（取自常见中文科技报告惯例）；
+# 标点/空格规则为 TEAM 类惯例（常被援引为 GB/T 15834，但本工具未核条款）。
+schema_version = 1
+
+[profile]
+id = "zh-technical-report"
+version = "0.1.0"
+title = "通用中文技术报告基线"
+description = "中文技术报告：封面/摘要/目录/正文/附录/参考文献；点式编号（图3.1、表3.2、（3.1））；宋体/黑体/Times New Roman；三线表；中文标点与空格惯例。"
+language = "zh-CN"
+
+# ---- 角色（部件类型）：项目在清单 [[parts]] 里按顺序引用 ----
+[roles.cover]
+renderer = "cover"
+section = "new"
+page_numbering = "none"
+toc = false
+numbered = false
+
+[roles.abstract]
+renderer = "markdown"
+title = "摘　要"
+section = "new"
+page_numbering = "upperRoman"
+restart_numbering = true
+toc = true
+toc_level = 1
+numbered = false
+
+[roles.toc]
+renderer = "toc"
+title = "目　录"
+section = "new"
+page_numbering = "upperRoman"
+toc = false
+
+[roles.body]
+renderer = "markdown"
+section = "new"
+page_numbering = "decimal"
+restart_numbering = true
+numbered = true
+label_pattern = "{n}"
+
+[roles.appendix]
+renderer = "markdown"
+section = "new"
+page_numbering = "decimal"
+numbered = true
+label_pattern = "附录{label}"
+
+[roles.bibliography]
+renderer = "bibliography"
+title = "参考文献"
+section = "new"
+page_numbering = "decimal"
+toc = true
+toc_level = 1
+numbered = false
+
+# ---- 标题与列表 ----
+[heading]
+max_depth = 4
+numbered_depth = 3
+separator = " "
+chapter_separator = "  "
+
+[list]
+max_depth = 3
+
+# ---- 编号：label 为完整显示标签，num 为纯编号（供交叉引用拼接）----
+[numbering.section]
+chapter = "{n}"
+section = "{ch}.{n}"
+subsection = "{ch}.{n}.{m}"
+subsubsection = "{ch}.{n}.{m}.{k}"
+appendix = "附录{label}"
+appendix_section = "{label}.{n}"
+appendix_subsection = "{label}.{n}.{m}"
+
+[numbering.figures]
+label = "图{ch}.{n}"
+num = "{ch}.{n}"
+appendix_label = "图{label}.{n}"
+appendix_num = "{label}.{n}"
+caption_position = "below"
+scope = "chapter"
+
+[numbering.tables]
+label = "表{ch}.{n}"
+num = "{ch}.{n}"
+appendix_label = "附表{label}.{n}"
+appendix_num = "{label}.{n}"
+caption_position = "above"
+scope = "chapter"
+
+[numbering.equations]
+label = "（{ch}.{n}）"
+num = "{ch}.{n}"
+sub_label = "（{ch}.{n}{sub}）"
+appendix_label = "（{label}.{n}）"
+appendix_num = "{label}.{n}"
+placement = "right"
+
+# ---- 交叉引用文字：[@fig:id] → 图3.1；[@eq:id] → 式（3.1）；[@sec:id] → 3.2节 ----
+[xref.fig]
+pattern = "图{num}"
+field = true
+[xref.tab]
+pattern = "表{num}"
+field = true
+[xref.eq]
+pattern = "式{label}"
+field = true
+[xref.sec]
+pattern = "{num}节"
+field = true
+
+# ---- 语义样式键 → 模板样式名（样式必须存在于基准模板）----
+[styles]
+"body" = "Body Text"
+"heading.1" = "Heading 1"
+"heading.2" = "Heading 2"
+"heading.3" = "Heading 3"
+"heading.4" = "Heading 4"
+"part.heading" = "Part Heading"
+"figure" = "Figure"
+"figure.caption" = "Figure Caption"
+"figure.subcaption" = "Figure Subcaption"
+"table.caption" = "Table Caption"
+"table.text" = "Table Text"
+"table.header" = "Table Header"
+"equation" = "Equation"
+"equation.number" = "Equation Number"
+"code.block" = "Code Block"
+"list.bullet" = "List Bullet"
+"list.ordered" = "List Number"
+"quote" = "Quote"
+"keywords" = "Keywords"
+"toc.title" = "TOC Heading"
+"toc.1" = "TOC 1"
+"toc.2" = "TOC 2"
+"toc.3" = "TOC 3"
+"bibliography" = "Bibliography"
+"cover.title" = "Cover Title"
+"cover.subtitle" = "Cover Subtitle"
+"cover.field" = "Cover Field"
+"cover.date" = "Cover Date"
+"header" = "Header"
+"footer" = "Footer"
+
+# ---- 版式参数 ----
+[layout]
+figure_max_width_mm = 150
+figure_max_height_mm = 190
+
+[layout.table]
+border_top_pt = 12          # 1/8 磅：12 = 1.5 pt
+border_header_pt = 6        # 0.75 pt
+border_bottom_pt = 12
+total_row_keyword = "合计"
+total_row_top_pt = 6
+inner_horizontal_eighth_pt = 0
+inner_vertical_eighth_pt = 0
+cell_inset_pt = 3
+repeat_header = true
+cant_split = true
+space_before_pt = 0
+space_after_pt = 6
+long_text_chars = 18
+
+[layout.caption]
+between_caption_types_pt = 20
+figure_to_caption_pt = 0
+after_caption_pt = 0
+
+[layout.figure_group]
+per_row = 2
+stack_ratio = 140
+gap_mm = 4
+sublabel_pattern = "（{sub}）"
+
+[layout.math]
+size_pt = 12
+font = "Cambria Math"
+
+# ---- 公式 ----
+[math]
+backend = "auto"
+
+# ---- 文献 ----
+[citations]
+style = "gbt-7714-2015-numeric"
+superscript = true
+collapse_range = true
+min_count = 0
+
+# ---- 图像策略：auto = 资产逐项声明；未声明时 SVG 原生 + PNG 后备 ----
+[assets.svg]
+policy = "auto"
+raster_min_dpi = 300
+require_fallback = true
+
+# ---- 规则级别：中文基线开启的 TEXT 规则 ----
+[rules."TEXT/TERM-FORBIDDEN"]
+level = "off"
+[rules."TEXT/TERM-CONSISTENT"]
+level = "off"
+[rules."TEXT/ABBREV-FIRST-USE"]
+level = "off"
+[rules."TEXT/PERSON"]
+level = "off"
+[rules."TEXT/VAGUE-WORDS"]
+level = "off"
+[rules."TEXT/EMPTY-PHRASE"]
+level = "off"
+[rules."TEXT/PLACEHOLDER-TEXT"]
+level = "off"
+[rules."TEXT/INTERNAL-IDENTIFIER"]
+level = "off"
+[rules."TEXT/PARA-LENGTH"]
+level = "off"
+[rules."TEXT/REVIEW-ONLY"]
+level = "info"
+[rules."XREF/LITERAL-REF"]
+level = "warn"
+
+# ---- 文字规则参数（TEAM 类惯例，可覆盖）----
+[text]
+units = ["r/min", "r/s", "ms", "mm", "cm", "dm", "km", "nm", "kg", "mg", "g", "t", "kJ", "MJ", "kJ/kg", "kW", "W", "MW", "kWh", "MPa", "kPa", "Pa", "bar", "min", "h", "d", "rad", "rad/s", "mol", "s", "m", "m/s", "m/s²", "K", "Hz", "kHz", "MHz", "GHz", "V", "mV", "kV", "mA", "A", "Ω", "L", "mL", "N", "kN", "N·m", "N·m/rad", "J", "°C", "℃", "lx", "dB", "px", "pt", "mm/s", "mm/min", "°C"]
+no_space_after_number = ["%", "°", "′", "″", "‰"]
+space_after_number = ["℃", "°C"]
+grouping_min_digits = 5
+
+# ---- 角色元数据约束（lint 提示）----
+[meta_rules.abstract]
+words = [300, 500]
+keywords = [3, 5]
+
+# ---- 封面字段顺序与样式 ----
+[cover]
+title_key = "title"
+[[cover.fields]]
+key = "subtitle"
+style = "cover.subtitle"
+[[cover.fields]]
+key = "report_no"
+style = "cover.field"
+[[cover.fields]]
+key = "author"
+style = "cover.field"
+[[cover.fields]]
+key = "client"
+style = "cover.field"
+[[cover.fields]]
+key = "date"
+style = "cover.date"

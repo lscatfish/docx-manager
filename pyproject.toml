@@ -67,6 +67,9 @@ ignore = [
   "E501",   # 行宽由 formatter 管；中文注释常超长
   "T20",    # CLI 工具必然 print
   "SIM108", # 三目表达式不一定更清晰
+  "RUF001", # 中文全角标点（，。：（）等）不是"易混淆字符"
+  "RUF002",
+  "RUF003",
 ]
 
 [tool.ruff.lint.per-file-ignores]
@@ -75,6 +78,7 @@ ignore = [
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-q -ra --strict-markers"
+pythonpath = ["."]
 markers = [
   "word: 需要 Windows 桌面版 Word（COM）；不在普通 CI 运行",
   "libreoffice: 需要 LibreOffice headless",

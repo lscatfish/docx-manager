@@ -5,6 +5,42 @@
 
 ---
 
+## 2026-12-20 19:40 — 阶段 1 代码骨架：配置层、规则注册表、模板生成、CLI、36 测试全绿
+
+**新增模块（`src/docxmgr/`）**
+
+| 模块 | 职责 |
+|---|---|
+| `exitcodes.py` / `diagnostics.py` | 退出码 0–5；`Diagnostic`（rule_id/severity/message/expected/suggestion/location/context/fixable/origin）、`Collector`（稳定排序）、text/json/github 三种输出 |
+| `rules.py` / `rules_builtin.py` | 规则注册表（138 条：14 active、124 planned，`status` 字段区分）；`resolve_level` 实现 core ← profile ← project 决议与 `min_level` 锁定 |
+| `config/schema.py` | 声明式 TOML 结构校验：Str/Int/Float/Bool/Enum/Table/ListOf/DictOf/Union；未知键给最近键建议；递归默认值；同一份定义导出 JSON Schema；`find_line` 把诊断对回行号 |
+| `config/manifest.py` / `profile.py` / `datafiles.py` | document.toml / profile / assets.toml / references.toml 的 schema + 加载 + 语义校验（路径越界、部件 ID 重复、未知角色、规则级别锁定、模板哈希） |
+| `project.py` | `load_project()` 装配：清单 → profile（内置/文件/extends 继承）→ 角色合并 → 规则决议 → 模板哈希 |
+| `template/spec.py` / `build.py` / `measure.py` | `template.toml` 规格 → 样式完备 .docx（页面/默认字体/编号/样式/页眉页脚 PAGE 域）；`measure_document` 测参考文档有效格式并产出规格草稿 |
+| `cli.py` / `commands/*` | `init`（zh/en 骨架）、`profile list/show/diff`、`rules list/describe/explain/export`、`template build/check/measure/show`、`schema export/list`；`lint/build/verify/assets/review/versions` 占位 |
+| `data/profiles/*.toml` | 基线 profile：`zh-technical-report`、`en-technical-report`（英文关闭全部 CJK 规则、Letter/Calibri 样式键同名） |
+| `data/templates/*.toml` | 合成基准模板规格 `zh-base`（A4/宋体黑体 TNR/固定 20 磅）、`en-base`（Letter/Calibri） |
+| `data/scaffold/{zh,en}/` | 项目骨架：document.toml.tmpl、assets/references.toml、示例章节（含图/表/公式/交叉引用）、.gitattributes、README |
+
+**验证**
+
+- `uv run docxmgr init` 在空目录生成 zh 与 en 两个项目，`template check` 均 0 error；`rules explain` 正确显示 en profile 把 CJK 规则关为 `off`、来源层 `profile:<builtin>`。
+- 生成的模板经 Word 渲染核对（`.scratch/t1/style_p2.png`）：标题黑体居中、正文宋体两端对齐、首行 2 字符、固定 20 磅、列表编号、参考文献悬挂缩进、页眉右对齐 + 下划线、页脚 PAGE 域均按样式生效。
+- `pytest -q`：**36 passed**；`ruff check`：clean。
+
+**过程中被测试抓到的真实缺陷（已修）**
+
+1. `resolve_level` 降级判断方向写反两次——最终定义：`off(-1) < info(0) < warn(1) < error(2)`，请求级别 rank 小于 min_level 即锁定；`min_level=INFO` 表示不受限。
+2. 内置 profile 缺 `numbering.section.subsubsection` 键；`document.toml.tmpl` 里 `ignore` 落在最后一个 `[[parts]]` 表内（TOML 顶层键必须在所有表头之前）；`measure` 对浮点字号 `int()` 崩溃。
+3. python-docx 默认模板的内置样式带主题色/斜体残留（Heading 蓝色斜体）——规格写入的样式一律显式覆盖字体/字号/粗斜/颜色并清主题字体属性；Header/Footer 自带制表位会与段落级制表位冲突，已清除。
+4. ruff `RUF001-003` 把中文全角标点当"易混淆字符"——已忽略该三条。
+
+**设计落点（供文档引用）**：`min_level` 高于 INFO 的规则不可关闭；`CFG/RULE-LEVEL-LOCKED` 为 error。
+
+**下一步（阶段 1 余下）**：docs/markdown-spec.md、authoring-guide.md、error-codes.md、cli.md；examples A/B；fixtures 有效/无效；CI；README 收口；tag `stage-1`。
+
+---
+
 ## 2026-12-20 19:25 — survey-template 回收；**阶段 0 完成**（tag `stage-0`）
 
 **survey-template（402 行）要点**

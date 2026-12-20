@@ -1,0 +1,17 @@
+# Asset manifest: one stable ID per binary asset (paths may change, IDs do not).
+schema_version = 1
+
+[[assets]]
+id = "fig-arch"
+path = "assets/sample.svg"
+embed = "native"            # native (SVG + PNG fallback) | png | auto
+license = "proprietary"     # SPDX identifier | proprietary | unknown
+source = "self-drawn"       # self-drawn / teammate-draft / software-screenshot / site-photo / vendor-material / publication / statistics / generated
+privacy = "internal"        # public / internal / private
+
+# More fields:
+# sha256 = "<64 hex digits, optional; validated when present>"
+# fallback = "assets/sample.png"   # PNG fallback for native SVG (generated into the cache when omitted)
+# width_mm = "100"
+# derived_from = "fig-arch-src"
+# transform = "rasterize(scale=4)"
