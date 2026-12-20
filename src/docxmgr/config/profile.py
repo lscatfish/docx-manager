@@ -162,6 +162,9 @@ PROFILE_SCHEMA = FileSchema(
                         "require_fallback": Bool(default=True),
                     }
                 ),
+                # 栅格图（PNG / JPEG）在显示宽度下的最低有效 dpi：ASSET/LOW-RESOLUTION 的阈值。
+                # 与上面 svg.raster_min_dpi（SVG 转 PNG 后备的最低分辨率）是两件事。
+                "raster": Table({"min_dpi": Int(24, 2400, default=150)}),
                 "formats": ListOf(Str(), default=["png", "jpg", "jpeg", "svg"]),
             }
         ),

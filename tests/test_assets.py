@@ -705,3 +705,59 @@ def test_verify_build_does_not_certify_a_stale_artifact(tmp_path: Path, capsys):
     assert "已验证级别：source" in out and "source, docx" not in out, out
     assert "docx 级（构建产物" in out, out
     assert "不存在；加 --build" not in out, "用户明明加了 --build，这话是误导"
+
+
+def test_low_resolution_threshold_comes_from_profile(tmp_path: Path, capsys):
+    """栅格图的最低有效 dpi 由 profile 的 [assets.raster] min_dpi 决定，不是写死的常量。
+    以前是常量 150，profile 里写什么都不生效（且 raster_min_dpi 其实是 SVG 的参数，张冠李戴）。
+    诊断要写明阈值与来源，用户才知道怎么调。"""
+    from helpers import _run
+
+    root = init_project(tmp_path, title="阈值")
+    (root / "assets").mkdir(exist_ok=True)
+    (root / "assets" / "a.png").write_bytes(_png(1000, 600))  # 120 mm 宽下约 212 dpi
+    # LOW-RESOLUTION 按清单登记的显示宽度算有效 dpi（没登记 width_mm 不判）
+    (root / "assets.toml").write_text(
+        'schema_version = 1\n\n[[assets]]\nid = "fig-a"\npath = "assets/a.png"\n'
+        'license = "proprietary"\nwidth_mm = "120"\n',
+        encoding="utf-8",
+        newline="\n",
+    )
+    (root / "body" / "01_overview.md").write_text(
+        "# 概述 {#sec:a}\n\n## 背景 {#sec:b}\n\n![甲](../assets/a.png){#fig:a width=120mm}\n",
+        encoding="utf-8",
+        newline="\n",
+    )
+    # 默认 150：212 dpi 不报
+    assert _run(["-C", str(root), "lint"]) == 0
+    capsys.readouterr()
+    # 项目换用自己的 profile（把内置的复制一份、把阈值提到 300）：212 dpi 要报，且说清阈值与来源。
+    # 阈值是 profile 的配置，放 profile 层；document.toml 的 [overrides] 不开放它。
+    import importlib.resources
+
+    builtin = (
+        importlib.resources.files("docxmgr.data.profiles")
+        .joinpath("zh-technical-report.toml")
+        .read_text(encoding="utf-8")
+    )
+    assert "[assets.svg]" in builtin
+    custom = root / "my-profile.toml"
+    custom.write_text(
+        builtin.replace("[assets.svg]", "[assets.raster]\nmin_dpi = 300\n\n[assets.svg]"),
+        encoding="utf-8",
+        newline="\n",
+    )
+    m = root / "document.toml"
+    m.write_text(
+        m.read_text(encoding="utf-8").replace(
+            'name = "zh-technical-report"', 'path = "my-profile.toml"'
+        ),
+        encoding="utf-8",
+        newline="\n",
+    )
+    code = _run(["-C", str(root), "lint"])
+    out = capsys.readouterr().out
+    (low,) = [ln for ln in out.splitlines() if "ASSET/LOW-RESOLUTION" in ln]
+    assert "212" in low and "300" in low, low
+    assert "profile" in low or "document.toml" in low, f"阈值来源要写明：{low}"
+    assert code == 0  # warn 不改退出码

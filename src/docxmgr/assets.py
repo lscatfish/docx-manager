@@ -56,7 +56,7 @@ MEDIA_BY_EXT = {
     ".jpeg": "image/jpeg",
     ".svg": "image/svg+xml",
 }
-LOW_DPI = 150  # 印刷常用下限；任务书未给门槛
+DEFAULT_MIN_DPI = 150  # profile 没配 [assets.raster].min_dpi 时的默认：印刷常用下限
 
 
 def sniff(data: bytes, suffix: str) -> str | None:
@@ -281,6 +281,15 @@ def check_assets(project, docs: list[tuple[object, object]], c: Collector) -> As
     am = getattr(project, "assets", None)  # 清单文件不存在时就是 None：只做磁盘 ↔ Markdown 对账
     manifest_name = am.path.name if am is not None else "assets.toml"
     line_of = am.line_of if am is not None else {}  # asset ID → 清单里该条目的行号
+    # 栅格图最低有效 dpi：profile 的 [assets.raster].min_dpi（默认 150）。以前是写死的常量，
+    # profile 里写什么都不生效；而 [assets.svg].raster_min_dpi 是 SVG 转 PNG 后备的参数，不是它。
+    raster_cfg = (project.profile.data.get("assets") or {}).get("raster") or {}
+    min_dpi = int(raster_cfg.get("min_dpi") or DEFAULT_MIN_DPI)
+    min_dpi_origin = (
+        f"profile {getattr(project.profile, 'name', '')} 的 [assets.raster]"
+        if raster_cfg.get("min_dpi")
+        else "默认；可在 profile 的 [assets.raster] 调整"
+    )
     fonts = project_fonts(project)
     report = AssetReport()
     base_is_file = getattr(project.manifest, "assets_path_base", "file") == "file"
@@ -366,6 +375,8 @@ def check_assets(project, docs: list[tuple[object, object]], c: Collector) -> As
             line_of=line_of,
             fonts=fonts,
             other_refs=len(report.used_by[rel]) - 1,
+            min_dpi=min_dpi,
+            min_dpi_origin=min_dpi_origin,
         )
 
     # ---- 2. 清单自身：没用到的、没声明许可的 ----
@@ -412,6 +423,8 @@ def _check_fact(
     line_of: dict[str, int],
     fonts: set[str],
     other_refs: int = 0,
+    min_dpi: int = DEFAULT_MIN_DPI,
+    min_dpi_origin: str = "默认",
 ) -> None:
     """对一张被引用的图逐条核对。顺序：先"有没有本体"，再"本体对不对"。"""
     e = f.entry
@@ -524,14 +537,16 @@ def _check_fact(
         except ValueError:
             w_mm = None
         dpi = f.pixels[0] / (w_mm / 25.4) if w_mm and w_mm > 0 else None
-        if dpi is not None and dpi < LOW_DPI:
+        if dpi is not None and dpi < min_dpi:
             c.add(
                 Diagnostic(
                     "ASSET/LOW-RESOLUTION",
                     get("ASSET/LOW-RESOLUTION").default,
-                    f"资产 {e.id} 在 {w_mm:g} mm 宽下仅 {dpi:.0f} dpi（{f.pixels[0]}×{f.pixels[1]} px）",
-                    expected=f"≥ {LOW_DPI} dpi",
-                    suggestion="换更高分辨率源图，或减小 width_mm",
+                    f"资产 {e.id} 在 {w_mm:g} mm 宽下仅 {dpi:.0f} dpi（{f.pixels[0]}×{f.pixels[1]} px）"
+                    f"，低于阈值 {min_dpi} dpi（{min_dpi_origin}）",
+                    expected=f"≥ {min_dpi} dpi",
+                    suggestion="换更高分辨率源图，或减小 width_mm；"
+                    "质量要求不同可在 profile 的 [assets.raster] 调 min_dpi",
                     location=loc,
                 )
             )
