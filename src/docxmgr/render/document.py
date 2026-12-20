@@ -193,9 +193,41 @@ def build_project(
                 result.pages = pdf_page_count(Path(pdf))
             except Exception:
                 result.unverified.append("PDF 页数")
+            _write_build_record(out_docx, Path(pdf), result)
         except RenderBackendError as exc:
             result.unverified.append(f"PDF 渲染（{exc}）")
     return result
+
+
+def _write_build_record(docx: Path, pdf: Path, result: BuildResult) -> None:
+    """把"这次是谁、渲染出了什么"写成事实记录（build.json），供之后不带 --build 的 verify 读取。
+
+    以前 verify 声称"从 build.json 推断后端"，但从来没有谁写这个文件——实际是照抄用户传的 --backend。
+    那是意图不是事实：产物由 LibreOffice 渲染、用户写 --backend word，报告就写 word。
+    记录里带 PDF 的 sha256：verify 只在文件没被换过时才采信这份记录。
+    写失败不影响构建产物（记录是附属品）；先写临时文件再替换，不留下半截 JSON。
+    整个函数吞掉 OSError：读不到产物或写不了记录都只记一条未验证项，绝不让已经成功的构建失败。
+    """
+    import hashlib
+    import json
+
+    rec_path = docx.with_suffix(".build.json")
+    tmp = rec_path.with_suffix(".tmp.build.json")
+    try:
+        rec = {
+            "schema_version": 1,
+            "backend": result.backend,
+            "pages": result.pages,
+            "docx": str(docx),
+            "pdf": str(pdf),
+            "docx_sha256": hashlib.sha256(docx.read_bytes()).hexdigest(),
+            "pdf_sha256": hashlib.sha256(pdf.read_bytes()).hexdigest(),
+        }
+        tmp.write_text(json.dumps(rec, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        tmp.replace(rec_path)
+    except OSError:
+        result.unverified.append("构建记录（build.json 未能写入）")
+        tmp.unlink(missing_ok=True)
 
 
 def _has_h1(parsed, part) -> bool:

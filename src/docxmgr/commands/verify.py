@@ -47,6 +47,16 @@ def register(sub: argparse._SubParsersAction) -> None:
     p.set_defaults(handler=run, needs_project=True)
 
 
+def _sha256(path: Path) -> str | None:
+    """文件的 sha256；不存在或读不了返回 None。"""
+    import hashlib
+
+    try:
+        return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+    except OSError:
+        return None
+
+
 def run(ns: argparse.Namespace) -> int:
     from ..verify import verify_docx, verify_pdf
 
@@ -65,31 +75,40 @@ def run(ns: argparse.Namespace) -> int:
     ran: list[str] = []
     backend: str | None = None
     pages: int | None = None
+    # "本次构建是否真的产出了 PDF"。必须与 pdf_path.is_file() 分开：H9 保证渲染失败时上一次的
+    # 有效产物原样留着，所以文件"存在"几乎永远为真。以前把存在当成了"本次生成"，于是旧的 Word PDF
+    # 被当成本次产物验收，还按用户传的 --backend 标成 libreoffice（ADR 005：不得出现假的"已验"）。
+    pdf_fresh: bool | None = None  # None = 没构建，不知道
+    stale_layout = False  # 没构建时：PDF 仍是原份，但 DOCX 已重新生成（PDF 对应的是旧版面）
 
     # ---- 可选：先构建 ----
     docx_path = ns.docx or (ns.project_dir / "build" / f"{project.manifest.project_id}.docx")
     pdf_path = ns.pdf_file or docx_path.with_suffix(".pdf")
     if ns.build:
-        from ..render.backend import RenderBackendError
         from ..render.document import build_project
 
-        try:
-            result = build_project(
-                project,
-                out_docx=docx_path,
-                pdf=(pdf_path if ns.pdf else None),
-                backend=ns.backend,
-                collector=c,
+        # build_project 自己捕获 RenderBackendError（写进 result.unverified），不会往外抛——
+        # 这里不需要 try/except。渲染失败的权威信号是 result.pdf_path is None。
+        result = build_project(
+            project,
+            out_docx=docx_path,
+            pdf=(pdf_path if ns.pdf else None),
+            backend=ns.backend,
+            collector=c,
+        )
+        docx_path = result.docx_path
+        backend = result.backend
+        pages = result.pages
+        pdf_fresh = result.pdf_path is not None
+        if result.pdf_path:
+            pdf_path = result.pdf_path
+        if ns.pdf and not pdf_fresh:
+            # 带上具体原因（result.unverified 里有），不要只说"无可用后端"
+            reason = next(
+                (u for u in result.unverified if u.startswith("PDF 渲染")), "PDF 渲染失败"
             )
-            docx_path = result.docx_path
-            backend = result.backend
-            pages = result.pages
-            if result.pdf_path:
-                pdf_path = result.pdf_path
-        except RenderBackendError as exc:
-            unverified.append(f"PDF 渲染（{exc}）")
-        if ns.pdf and backend is None:
-            unverified.append("PDF 渲染（无可用后端）")
+            unverified.append(f"pdf 级（{reason}；build/ 里的旧 PDF 不作为本次验收证据）")
+        unverified.extend(u for u in result.unverified if not u.startswith("PDF 渲染"))
 
     # ---- source ----
     docs: list[tuple[object, object]] = []
@@ -130,19 +149,33 @@ def run(ns: argparse.Namespace) -> int:
         unverified.append("docx 级（未要求）")
 
     # ---- pdf ----
-    if "pdf" in levels:
-        if backend is None:
-            # 没有本次构建的后端记录：只能从 build.json 或 --backend 参数推断
+    # 只有"本次构建真的产出了 PDF"，或"没构建、但 build.json 记录了后端"才验。
+    # 用户传的 --backend 是**意图**不是**事实**：它证明不了 build/ 里那份 PDF 是谁渲染的。
+    # 以前 ns.backend != "auto" 就直接拿来当声明，于是一次失败的渲染配上旧 PDF 能冒充成功。
+    if "pdf" in levels and pdf_fresh is False:
+        # 渲染失败：上面已记带原因的未验证项；build/ 里的旧 PDF 不作为证据，不碰
+        pass
+    elif "pdf" in levels:
+        if backend is None and pdf_fresh is None:
+            # 没构建：只能从 build.json 推断（那是构建时写下的事实）；推断不出就按未知来源处理。
+            # 两个指纹都要对上才采信：
+            #   PDF  的 sha256 —— 文件被换过/手工生成过，记录就不再说明它的来源；
+            #   DOCX 的 sha256 —— 改稿后只 build 不带 --pdf，PDF 还是原份，但对应的是**旧版面**。
+            # 只核 PDF 不核 DOCX 时，一份 5 页的旧 PDF 能给已经变成 7 节的新稿"验收通过"。
             bj = docx_path.with_suffix(".build.json")
             if bj.is_file():
                 import json
 
                 try:
-                    backend = json.loads(bj.read_text(encoding="utf-8")).get("backend")
+                    rec = json.loads(bj.read_text(encoding="utf-8"))
+                    digest = _sha256(pdf_path)
+                    if rec.get("backend") and digest and rec.get("pdf_sha256") == digest:
+                        if rec.get("docx_sha256") and rec["docx_sha256"] != _sha256(docx_path):
+                            stale_layout = True
+                        else:
+                            backend = rec["backend"]
                 except Exception:
                     backend = None
-            elif ns.backend != "auto":
-                backend = ns.backend
         if pdf_path.is_file() and backend:
             ran.append("pdf")
             try:
@@ -150,6 +183,10 @@ def run(ns: argparse.Namespace) -> int:
                 pages = pages or info["pages"]
             except ImportError:
                 unverified.append("pdf 级（缺 pypdfium2：uv sync --extra pdf）")
+        elif pdf_path.is_file() and stale_layout:
+            unverified.append(
+                "pdf 级（PDF 是上一次构建的版面：DOCX 已重新生成而 PDF 未更新——加 --build --pdf 重新导出）"
+            )
         elif pdf_path.is_file():
             unverified.append(
                 "pdf 级（有 PDF 但未知渲染后端——按 ADR 005 不能把未知来源的 PDF 当验收证据）"
