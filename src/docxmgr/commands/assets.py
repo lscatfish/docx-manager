@@ -84,8 +84,11 @@ def run(ns: argparse.Namespace) -> int:
         # 配置 / 清单本身的 error：退出码 3（与 lint / build / list / deps 一致）。
         # 以前 check 例外——带着配置 error 继续跑，最后按诊断退出 1，和别的命令不一致。
         emit(c, fmt=ns.format, command="assets")
-        if project is not None:
-            print("错误：项目配置有 error（用 docxmgr assets check 看详情）", file=sys.stderr)
+        if project is not None and cmd != "check" and not ns.quiet:
+            # check 的诊断就在上面 emit 出来的内容里，不必再指路；list / deps 给一句去处。
+            # 以前对三个子命令都说"用 docxmgr assets check 看详情"——对 check 自己说是自指，
+            # 而且 --quiet 也压不住它。
+            print("错误：项目配置有 error（用 docxmgr lint 看详情）", file=sys.stderr)
         return CONFIG
 
     from ..assets import check_assets
