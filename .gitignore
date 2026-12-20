@@ -1,0 +1,21 @@
+.venv/
+.scratch/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+dist/
+build/
+*.egg-info/
+.coverage
+htmlcov/
+# 构建产物与缓存永不提交（在 examples 的 build/ 目录）
+**/build/
+**/.docxmgr-cache/
+# 私有适配配置与来稿不入库（阶段 6 试点用）
+private/
+*.log
+.DS_Store
+Thumbs.db
+~$*

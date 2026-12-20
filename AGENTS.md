@@ -1,0 +1,93 @@
+# AGENTS.md — docx-manager 代理操作手册（抗上下文压缩的持久记忆）
+
+> 任何代理（含被压缩上下文后的自己）开工前**先读本文件，再读 `docs/work-log.md` 最新一节**，再用 `timeline_read` 看任务树。
+> 读完再动手；不要凭记忆猜状态。
+
+## 1. 项目一句话
+
+**docx-manager**：独立安装、可复用的 Python 包（import 名与 CLI 名均为 `docxmgr`）。
+Markdown 是唯一正文主稿；DOCX/PDF 是构建产物与审阅快照。
+解决多人 + AI 协作写技术报告时的合并、样式漂移、图表溯源、Word 来稿回收问题。
+
+完整任务书见 `docs/brief.md`（用户原文，只读，不要改）。
+
+## 2. 硬约束（违反任何一条都算失败）
+
+| # | 约束 | 说明 |
+|---|------|------|
+| H1 | **只写 `D:\code\docx-manager`** | 可以读工作区外的任何文件，可以在工作区内装工具/建 venv；**绝不**写工作区外（含 DigitalTwin、用户全局配置、全局 pip）。临时文件也只能放工作区 `.scratch/`（已 gitignore）。 |
+| H2 | **DigitalTwin 只读** | `D:/code/DigitalTwin` 仅作参考。不运行其会原地改文件的脚本；`tools/report/build/report_source.py` 有未提交本地改动，绝不覆盖。 |
+| H3 | **不推送远端** | 本地 git 提交可以；`git push` 不做，直到用户明确要求。 |
+| H4 | **不装全局依赖、不迁历史** | 全部依赖走 uv 项目环境（`.venv`）。不 `uv tool install`、不 `pip install --user`。 |
+| H5 | **私有内容不入通用包** | 比赛附件、队伍资料、私有图像路径、SVG 白名单、报告正文、数据、字体文件、旧稿、官方模板 .docx —— 一律不复制进 `src/`、`tests/`、`examples/`。通用包只含合成内容。 |
+| H6 | **核心包不认识具体项目** | 不 import DigitalTwin、不硬编码 Materials/比赛/个人/固定章节/图号/Windows/Office/私有 LFS 地址。一切经项目清单与 profile 配置。 |
+| H7 | **不自动执行文档/模板随附代码**；构建默认只用本地资源，不联网、不 clone、不把凭据交给模型。 | |
+| H8 | **lint 默认只报告不改字**；`--fix` 只做确定性修订且先给 diff。 | |
+| H9 | **错误时不覆盖上一次有效产物**（原子写入）。 | |
+| H10 | **不向用户提问**：用户已离开，全部自主决策；拿不准的写进 `docs/open-questions.md` 留档，选最保守方案继续。 | |
+| H11 | **Timeline 任务树内容用简体中文**；代码、标识符、commit 用英文/中文皆可但 commit message 用中文。 | |
+| H12 | **留档优先**：上下文随时可能被压缩。任何决策、发现、进度，立即写进 `docs/work-log.md` 或 `docs/decisions/`，不要只留在对话里。 | |
+
+## 3. 目录约定
+
+```
+D:\code\docx-manager
+├─ AGENTS.md                 ← 本文件
+├─ docs/
+│  ├─ brief.md               ← 用户任务书原文（只读）
+│  ├─ work-log.md            ← 工作日志：按时间倒序，每节含"做了什么/证据/下一步"
+│  ├─ open-questions.md      ← 拿不准的问题与保守选择
+│  ├─ decisions/             ← ADR：每个决策一个文件（NNN-标题.md）
+│  ├─ stage-0/               ← 阶段 0 勘察产出（证据表、规则登记草表等）
+│  ├─ markdown-spec.md       ← 受限 Markdown 规格（人机共用，唯一定义处）
+│  ├─ authoring-guide.md     ← 一页写作指南
+│  ├─ error-codes.md         ← 错误编号表
+│  ├─ rule-registry.md       ← 规范登记表（国标/模板/偏好/兼容）
+│  └─ assets-and-lfs.md      ← 资源清单与 LFS 方案
+├─ src/docxmgr/              ← 通用核心包
+├─ profiles/                 ← 可版本化的规范包（声明式配置，无代码）
+├─ templates/                ← 合成排版基准模板（.docx）+ 来源/版本登记
+├─ examples/                 ← 两套合成样例：A 设备验收报告；B 另一种结构
+├─ tests/                    ← pytest（fixtures 金样/反样）
+├─ .scratch/                 ← 临时文件（gitignore）
+└─ .venv/                    ← uv 管理
+```
+
+## 4. 工作流程（每个工作回合）
+
+1. 读 `AGENTS.md` → `docs/work-log.md` 顶部 → `timeline_read(status=unfinished)`。
+2. 认领一个叶子任务（`timeline_tasks` 设 `active`），只做这一件事。
+3. 做完：`uv run pytest -q` 必须绿；`uv run ruff check .` 必须干净。
+4. 写 work-log（证据、文件路径、数字），更新 timeline（`done` + note），`git commit`（中文 message，说明"为什么"）。
+5. 阶段全部 done 后写阶段总结到 `docs/stage-N/README.md`，打 tag `stage-N`。
+6. 再 `timeline_pull` 取下一个。**不跳阶段**：阶段 N 的过关证据齐了才开 N+1。
+
+### 派发子代理时
+
+- 一律 `subagent`（独立上下文），prompt 必须自带：硬约束摘要（H1/H2/H5）、要读的绝对路径、要写的绝对路径、输出格式、语言（中文）。
+- 子代理只读 DigitalTwin、只写指定文件；要求"证据带路径:行号"。
+- 拿回结果后**自己抽查**关键证据（打开它引用的文件行核对）再采信。
+
+## 5. 关键设计决策（详见 `docs/decisions/`）
+
+| 决策 | 选择 | 理由摘要 |
+|------|------|----------|
+| Python / 管理 | Python 3.14 + uv 0.12 | 用户指定 3.14 |
+| 发行名 / import / CLI | `docx-manager` / `docxmgr` / `docxmgr` | 短、无歧义 |
+| 三层 | 通用包 `src/docxmgr`；profile `profiles/*.toml`（声明式）；项目实例 `document.toml` + Markdown | 见 docs/decisions/001 |
+| Markdown 方言 | CommonMark + 受限扩展（表格、front matter、数学、属性），AST 检查，正则只查词法 | 待阶段 0 勘察后定 |
+| 配置格式 | TOML（stdlib `tomllib` 读；schema 用随包 JSON Schema 版本化） | 无 YAML 缩进坑 |
+| 渲染后端 | Word COM（Windows，可选）/ LibreOffice headless（可选，标注） | 缺后端时明确告知未验 |
+
+## 6. 常用命令
+
+```powershell
+uv sync                                   # 建环境（Python 3.14）
+uv run docxmgr --help
+uv run pytest -q
+uv run ruff check .
+uv build                                  # 出 wheel
+```
+
+Shell 是 PowerShell；长输出用 `| Out-File` 存到 `.scratch/` 再 `read`。
+读文件用 `read` 工具，不用 `cat`。搜内容用 `grep` 工具。
