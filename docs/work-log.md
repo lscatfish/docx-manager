@@ -54,12 +54,23 @@ O14 部分处理、6 条仍开放 → `docs/open-questions.md` 新增 Q17–Q23�
 - **子代理报告的缺陷先自己复现**：这次三条（模板指针崩溃、嵌套规则、off-by-one）全部属实，但
   其中一条的"当前行为"已因别的修复而变（`assets check` 不再崩，是 `lint` 崩）——复现让修法更准。
 
+### 险情：核查脚本把 HEAD 切到 17 个提交之前（01:52，已恢复，无损失）
+
+为了核实"apply_patch 有没有弄坏别的缩进"，写了逐提交 `ruff format --check` 的脚本，循环里 `git checkout $c`，
+回退那行却引用了不存在的分支名 `stage-4-wip`——HEAD 停在 `9f834b5`（`bad061c` 的全部修复都不在），
+约 2 分钟；期间子代理 `s4-lfs-docs2` 正在对着 HEAD 转录。恢复：`git branch --points-at a0d85ef`
+→ `main` → `git checkout main`；`docs/assets-and-lfs.md`（64,910 B 未提交）在两个提交间无差异，
+被原样带过去，一字未丢；stash 为空。已通知子代理对 `a0d85ef` 整体重跑。
+规则写进 AGENTS §6：有子代理运行时主工作区 HEAD 不离开分支；看旧提交用 `git show`，跑旧代码用
+`git worktree add .scratch/wt`。那个核查后来用一次性 worktree（`.scratch/wt`）安全地重做了（`.scratch/fmt_history.py`，主工作区 HEAD 全程不动）：`stage-3` 之后 22 个提交里只有 `0f17acd`、`fc8ad6a` 两个格式不对——正是 `apply_patch` 弄坏 `datafiles.py` 缩进的那个和它之后没修复的那个，`a0d85ef` 修回；**没有别的漏网**。
+
 ### 下一步
 
-1. 等 `s4-lfs-docs2` 对着 `0f17acd` 重跑受影响的转录（已通知）。
-2. `docs/cli.md` §12 删掉"已知缺陷（待修）"（H9 已修）；`README.md` 的 `201 passed` 刷新为 228。
-3. `docs/stage-4/README.md` 定稿：§7 已知限制里 H9 / gitattributes / 去重三条已修要改；规则数 157 / 114 / 43；测试 228。
-4. 提交 → **tag `stage-4`** → `s4-*` 全部划 done → `timeline_pull` 进阶段 5。
+1. 等 `s4-lfs-docs2` 对着 `a0d85ef` 整体重跑转录（已通知；它抓到了归因回归与 off-by-one 两条真缺陷）。
+2. `fc8ad6a` 修了 `bad061c` 引入的归因回归（`w_src` 掉出 `if`），`a0d85ef` 修了同类的缩进错行。
+3. `docs/cli.md` §12 删掉"已知缺陷（待修）"（H9 已修）；`README.md` 的 `201 passed` 刷新为 228。
+4. `docs/stage-4/README.md` 定稿：§7 已知限制里 H9 / gitattributes / 去重三条已修要改；规则数 157 / 114 / 43；测试 228。
+5. 提交 → **tag `stage-4`** → `s4-*` 全部划 done → `timeline_pull` 进阶段 5。
 
 ## 2026-12-21 00:35 — 阶段 4 代码全部完成；两条待改缺陷；两次"测量错误"的教训
 

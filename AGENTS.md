@@ -127,3 +127,10 @@ Shell 是 PowerShell；长输出用 `| Out-File` 存到 `.scratch/` 再 `read`�
   修复而变，复现让修法更准。
 - **Python 3.14 允许无括号的异常元组**（`except A, B:`；ruff UP041 会去掉括号）。看着像语法错误，
   其实合法、能导入——别凭印象判，`compile()` 一下。
+- **不要用 `git checkout <提交>` 做"逐提交核查"，更不要在循环里 checkout / stash**（2026-12-21 01:52
+  险情）：循环里 `git checkout $c` 之后回退那行引用了不存在的分支名，HEAD 停在了 17 个提交之前，
+  子代理正好在用旧代码转录。恢复靠 `git branch --points-at <最新提交>` 找到 `main` 再 `git checkout main`
+  ——工作区的未提交修改因为在两个提交间无差异被原样带过去，一字未丢。**要看旧提交用
+  `git show <提交>:<路径>`，要跑旧代码用 `git worktree add .scratch/wt <提交>`**，主工作区的 HEAD
+  在有子代理运行时绝不离开分支。每次操作后 `git rev-parse --short HEAD` + `git branch --show-current`
+  核对，detached 就是不对。
