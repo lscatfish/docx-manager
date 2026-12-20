@@ -5,6 +5,32 @@
 
 ---
 
+## 2026-12-21 06:05 — 阶段 6 完成（tag `stage-6` → `5dc32d4`）
+
+`5d8e6f1` work-log（05:15）→ `4cd7e7e` 题注书签 / 图组并排 → `640ca40` 阶段报告 → `fa88aab` TEXT/DASH 误报 →
+`7a28584` `-C` 相对路径 → `3bf370a` 第二项目回归 + BUILD/PDF-FAILED → `3f6c17a` CHANGELOG / 0.2.0 / cli.md §16 → `5dc32d4`。
+stage-5 之后 **22 个提交**；测试 260 → **283 passed**（+4 word）；规则 158：121 active / 37 planned。
+**干净检出（worktree）全套 283 passed**。
+
+**过关证据**：
+- 真实 5 章报告（`private/digitaltwin/`，独立 git `0730baf`）：DOCX 46 MB / 80 图 / 214 公式 / 178 REF 域 → Word 渲染 **74 页 PDF**，`verify --levels docx,pdf --require pdf:word` **rc=0**。与旧交付稿 v113 对照：REF 域 0 → 178、直接格式 1679 → 0、内容表 34 一张不少。剩 12 个 error 全是要作者判断的（`docs/stage-6/README.md` §5）。
+- 第二项目（`docs/stage-6/second-project.md`，实跑转录）：同一个 wheel、全新目录、全新 venv 只装 wheel[svg,pdf,word]、英文骨架 → init → lint → build --pdf → verify 全部 0，Word 渲染 5 页；环境里没有仓库。
+
+**05:15 之后又修的（都是用眼睛看 PDF 或实跑才暴露的）**：
+- `4cd7e7e` 题注书签包整段 → 正文引用带出整句题注；图组上下排 → 并排（83 → 74 页）+ 布局表格标记。
+- `fa88aab` **TEXT/DASH 误报**：6 条全是范围号 / 连接号 / 表格"无"（GB/T 15834、GB/T 1.1），且规则 fixable 会写坏稿子。改成逐个看：范围号 / "无" 不报，紧贴文字的 warn，有停顿的 error。第一版全放过 → `test_lint` 的"他说—好—的"样本立刻红 → 改成 warn 而非不报。
+- `7a28584` `-C` 下相对路径（`verify --docx build/x.docx` 以前报"不存在"）。
+- `3bf370a` 第二项目第一次跑 `--pdf` 失败只说"未生成"：原因是缺 pywin32（我只装了 svg,pdf）——顺手补 `BUILD/PDF-FAILED` 带原因 + "缺 win32com → 装 docx-manager[word]"。诊断要加在 `emit` 之前，加在后面 JSON 里没有。
+- 迁移脚本：带字母的 `\tag{4.6a}` 是独立公式不是子式；加粗编号行第 5 级起改列表项（规格 max_depth=4）。
+
+**本段摔的（都进了 AGENTS §6 或本节）**：在生成代码的脚本里写正则丢转义（三次）；`edit` 的 `old_string` 凭记忆写、ruff 已折行（四次没命中，一次写了 `+` 前缀进源码）；`if False else …` 占位垃圾写了三次；凭想象造 API 三次（`section._document_part_sections()`、`Severity.severity_rank`、`blocks.Headding`）；`-rN` 下看不到失败名就提交（一次，下次用 `-rf`）；页眉给每节断链丢页脚、`is_linked_to_previous=False` 挂空白——先量（打印每节 linked 状态）再改。
+
+**用户三条新约束**（04:10–04:26）：H14 禁止降采样（实验已删，原稿未动）；版本占用走 git tag，工具不加去重（Q28）；H15 库与 example 分开、库可独立迁移。
+
+**未做 / 留给作者**：`docs/stage-6/README.md` §5 的 12 个内容层 error；§8 的 `TABLE-COLUMN-COUNT` 5 处、SVG 字体 7 / 外链 5（旧构建器同样会遇到）；比赛模板参数只覆盖了 3 项。
+
+---
+
 ## 2026-12-21 05:15 — 阶段 6 进行中：试点迁移 + 库侧 5 个修复（用户三条新约束）
 
 **用户 04:10–04:26 插话，记成硬约束**：H14 **禁止降采样**（任何图不缩放/不重编码/不压缩；我曾提议按显示尺寸降到 ≤300 dpi 并做了实验，用户否决，实验脚本与产物全删，原稿未动）；版本占用问题作废——git 管理后历史按需合成、tag 标版本，工具不加去重/归档/外链逻辑（Q28 已自决）；H15 **库与 example 分开、库可独立迁移**。
