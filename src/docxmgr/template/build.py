@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import re
 from pathlib import Path
 
 from docx import Document
@@ -370,8 +371,24 @@ def _write_header(sec, h: dict, content_twips: int, doc) -> None:
     hdr.is_linked_to_previous = False
     p = hdr.paragraphs[0]
     p.style = doc.styles[h["style"]]
+
+    def _text_with_fields(text: str) -> None:
+        """{{page}} → PAGE 域；其余按字面。{{part}} / {{chapter}} 留给渲染时替换成文字。
+
+        曾把 {{chapter}} 写成 STYLEREF "Heading 1" 域：中文 Word 里内置样式的显示名是"标题 1"，
+        域代码里的样式名要和运行时的本地化名一致——英文写法在中文 Word 全页报"应用 Heading 1"，
+        写中文在英文 Word 又不行。不可移植，改为渲染时写文字（每个一级标题开新节）。
+        """
+        tokens = re.split(r"(\{\{page\}\})", text)
+        for tok in tokens:
+            if tok == "{{page}}":
+                _field(p, "PAGE")
+            elif tok:
+                p.add_run(tok)
+
+    # 顺序敏感：左文字 → 右制表符 → 右文字（曾把 left 挪到 right 之后，页眉变成 "\t 右 左"）
     if h.get("left"):
-        p.add_run(h["left"])
+        _text_with_fields(h["left"])
     if h.get("right"):
         ppr = p._p.get_or_add_pPr()
         tabs = ppr.get_or_add_tabs()
@@ -380,7 +397,7 @@ def _write_header(sec, h: dict, content_twips: int, doc) -> None:
 
         tabs.append(parse_xml(f'<w:tab {nsdecls("w")} w:val="right" w:pos="{content_twips}"/>'))
         p.add_run("\t")
-        p.add_run(h["right"])
+        _text_with_fields(h["right"])
     if h.get("border_bottom_eighth_pt"):
         pbdr = OxmlElement("w:pBdr")
         _sub(

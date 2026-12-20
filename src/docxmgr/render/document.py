@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -170,7 +171,7 @@ def build_project(
                 "none": "decimal",
             }[pn]
             set_page_number_format(section, fmt, start=1 if role.get("restart_numbering") else None)
-        _header_footer(ctx, section, role, manifest, part, profile)
+        _header_footer(ctx, section, role, manifest, part, profile, _chapter_text(parsed, part))
 
         if renderer == "cover":
             _cover(ctx, manifest, profile, styles)
@@ -290,18 +291,71 @@ def _collect_headings(ctx: RenderContext, d: Document, part, result: BuildResult
             result.headings.append((b.level, label, bm, part.id or part.role))
 
 
-def _header_footer(ctx: RenderContext, section, role, manifest, part, profile) -> None:
-    # profile 没定义 header 文本时用模板自带的（已由 template build 写入 {{part}} 占位）
+def _chapter_text(parsed, part) -> str:
+    """部件里第一个一级标题的文字（不带编号）；没有就空串。页眉 {{chapter}} 用。"""
+    for pp, d in parsed:
+        if pp is not part:
+            continue
+        for b in d.blocks:
+            if isinstance(b, Heading) and b.level == 1:
+                return " ".join("".join(getattr(c, "text", "") for c in b.children).split())
+    return ""
+
+
+def _snapshot_master_header(ctx: RenderContext) -> None:
+    """模板原始页眉的子元素快照——在第一次替换之前取。深拷贝要从它取，不能拿已被改过的第 0 节。
+    状态放 ctx（不是模块全局）：同一进程 build 两个项目曾串用上一个项目的快照。"""
+    if ctx.master_header is None:
+        ctx.master_header = [copy.deepcopy(c) for c in ctx.doc.sections[0].header._element]
+
+
+def _fill_header(section, children: list) -> None:
+    """断链并写入给定内容（断链后 python-docx 挂的是空白页眉，不填就是空的）。"""
+    section.header.is_linked_to_previous = False
+    target = section.header._element
+    for child in list(target):
+        target.remove(child)
+    for child in children:
+        target.append(copy.deepcopy(child))
+
+
+def _header_footer(
+    ctx: RenderContext, section, role, manifest, part, profile, chapter: str = ""
+) -> None:
+    """页眉页脚按 Word 的链接语义处理。
+
+    各节默认**共享**母版的页眉页脚（is_linked_to_previous=True）——页脚里的页码域也靠这个保留。
+    给每节断链会各自挂一份空白页眉，页码全丢（真实项目试跑：7 节只剩第 0 节有页脚）。
+    只在页眉有占位符且"替换结果和上一节不同"时才断链，断链后把模板原始页眉拷过来再替换。
+    不拿部件 id 顶替：id 是给机器看的（5 章的页眉曾是目录那节的 "toc"）。
+    {{part}} = 部件标题 / 文档标题；{{chapter}} = 该部件第一个一级标题的文字（每章开新节即可，不用 STYLEREF 域——
+    域代码里的样式名要和 Word 运行时的本地化名一致，中英文 Word 不通用）。
+    """
+    _snapshot_master_header(ctx)
     if role.get("page_numbering") == "none":
-        # 封面：不显示页眉页脚（不同首页）
+        # 封面：不同首页 + 默认页眉清空（不替换占位符——曾把 {{chapter}} 在这里换成空串，后面各节全空）
         section.different_first_page_header_footer = True
-    # 页眉 {{part}} 替换为当前部件标题
-    title = part.title or part.label or part.id or manifest.title
-    for hf in (section.header, section.first_page_header):
-        for p in hf.paragraphs:
-            for r in p.runs:
-                if "{{part}}" in r.text:
-                    r.text = r.text.replace("{{part}}", str(title))
+        _fill_header(section, [])
+        ctx.last_header_key = None
+        return
+    title = str(part.title or part.label or manifest.title)
+    chapter = chapter or (role.get("title") or "")
+    key = (title, chapter)
+    hdr = section.header
+    has_placeholder = any(
+        ("{{part}}" in r.text or "{{chapter}}" in r.text) for p in hdr.paragraphs for r in p.runs
+    )
+    if not has_placeholder and ctx.last_header_key == key:
+        return  # 共享上一节的页眉即可
+    if hdr.is_linked_to_previous or not has_placeholder:
+        _fill_header(section, ctx.master_header)
+    for p in section.header.paragraphs:
+        for r in p.runs:
+            if "{{part}}" in r.text:
+                r.text = r.text.replace("{{part}}", title)
+            if "{{chapter}}" in r.text:
+                r.text = r.text.replace("{{chapter}}", chapter)
+    ctx.last_header_key = key
 
 
 def _cover(ctx: RenderContext, manifest, profile: Profile, styles: dict) -> None:

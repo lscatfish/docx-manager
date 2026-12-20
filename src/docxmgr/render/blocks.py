@@ -101,6 +101,10 @@ class RenderContext:
     assets_root: str = "assets"  # 清单 assets.root（path_base = "assets" 时的基准目录）
     cite_keys: dict[str, int] = field(default_factory=dict)  # 参考文献编号（由 bibliography 预填）
     cite_order: list[str] = field(default_factory=list)
+    master_header: list | None = None  # 模板原始页眉的子元素快照（首次替换前；深拷贝的来源）
+    last_header_key: tuple[str, str] | None = (
+        None  # 上一节页眉的 (part 标题, chapter 文字)：相同则共享不断链
+    )
     equations_rendered: int = 0
     cite_nodes: list[tuple[list[str], str, int]] = field(default_factory=list)  # (keys, file, line)
     current_src: object = None  # 正在渲染的块的 Src：让行内级诊断（如 MATH/NO-BACKEND）能报位置
