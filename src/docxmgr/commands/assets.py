@@ -118,26 +118,41 @@ def run(ns: argparse.Namespace) -> int:
         report = check_assets(project, docs, c, judge_unused=not partial)
     report.partial = partial
 
+    if ns.markdown_only:
+        note(
+            ns,
+            "仅看 Markdown：不检查文件是否存在、是否为 LFS 指针（去掉 --markdown-only 做完整预检）",
+        )
+    if partial:
+        note(ns, "只看了所选部件：没判定哪些资产没人用（去掉 --part 看全项目）")
+
+    # 三个子命令的输出各自成形——以前都把整个 _extra() 塞进 JSON，三者逐字相同。
     if cmd == "check":
-        if ns.markdown_only:
-            note(
-                ns,
-                "仅看 Markdown：不检查文件是否存在、是否为 LFS 指针（去掉 --markdown-only 做完整预检）",
-            )
-        if partial:
-            note(ns, "只看了所选部件：没判定哪些资产没人用（去掉 --part 看全项目）")
-        emit(c, fmt=ns.format, command="assets", extra=_extra(report, ns, project))
+        # check = 诊断（text / json / github 三种格式都有意义）
+        emit(c, fmt=ns.format, command="assets")
         return DIAGNOSTICS if c.has_error else OK
 
-    if ns.format == "json":
-        emit(c, fmt="json", command="assets", extra=_extra(report, ns, project))
+    if cmd == "list":
+        # list = 谁引用了什么
+        if ns.format == "json":
+            emit(
+                c,
+                fmt="json",
+                command="assets",
+                extra={"assets": _extra(report, ns, project)["assets"]},
+            )
+            return OK
+        _print_list(ns, report, project)
         return OK
 
-    # ---- text：list / deps ----
-    if cmd == "list":
-        _print_list(ns, report, project)
-    else:
-        _print_deps(ns, report, project)
+    # deps = 依赖清单 + 只拉缺的那条命令。诊断归 check 管：这里给 emit 一个空 collector，
+    # 免得依赖清单里再重复一遍诊断（以前三个子命令的 JSON 因此逐字相同）。
+    ex = _extra(report, ns, project)
+    if ns.format == "json":
+        emit(Collector(), fmt="json", command="assets", extra=ex)
+        return OK
+    # github 格式只对诊断有意义；list / deps 没有诊断可标注，退回文本（以前输出为空）
+    _print_deps(ns, report, project)
     return OK
 
 
@@ -222,9 +237,9 @@ def _print_list(ns, report, project) -> None:
     for rel in sorted(report.used_by):
         for fn, ln in report.used_by[rel]:
             by_part.setdefault(fn, []).append((rel, (fn, ln)))
-    note(ns, f"图片依赖（按部件；共 {len(report.used_by)} 个文件，{len(by_part)} 个部件引用）")
+    print(f"图片依赖（按部件；共 {len(report.used_by)} 个文件，{len(by_part)} 个部件引用）")
     for fn in sorted(by_part):
-        note(ns, f"{fn}")
+        print(f"{fn}")
         for rel, (_, ln) in sorted(by_part[fn], key=lambda x: (x[1][1], x[0])):
             f = report.facts.get(rel)
             e = (f.entry if f is not None else None) or (
@@ -234,7 +249,7 @@ def _print_list(ns, report, project) -> None:
             # "未登记"已在 aid 里说过，不再重复；就绪的也不啰嗦——只标出有问题的状态
             state = _state(f) if f is not None else ""
             st = f"  [{STATE_ZH[state]}]" if state in ("pointer", "missing") else ""
-            note(ns, f"  :{ln:<4} {rel}{aid}{st}")
+            print(f"  :{ln:<4} {rel}{aid}{st}")
     unused = [
         e
         for e in (am.entries if am is not None else [])
@@ -244,20 +259,20 @@ def _print_list(ns, report, project) -> None:
         unused = []  # 只看了部分部件：不能说谁没人用
         note(ns, "只看了所选部件：没判定哪些资产没人用（去掉 --part 看全项目）")
     if unused:
-        note(ns, "清单里登记但没人引用：")
+        print("清单里登记但没人引用：")
         for e in unused:
-            note(ns, f"  asset {e.id}  {e.path}")
+            print(f"  asset {e.id}  {e.path}")
 
 
 def _print_deps(ns, report, project) -> None:
     ex = _extra(report, ns, project)
-    note(ns, f"图片依赖 {len(ex['assets'])} 个；清单里没人引用的 {len(ex['registered_unused'])} 个")
+    print(f"图片依赖 {len(ex['assets'])} 个；清单里没人引用的 {len(ex['registered_unused'])} 个")
     if ex["need_pull"]:
-        note(ns, f"需要补拉 {len(ex['need_pull'])} 个 LFS 对象（只拉这些，不拉全库）：")
-        note(ns, f"  {ex['pull_command']}")
+        print(f"需要补拉 {len(ex['need_pull'])} 个 LFS 对象（只拉这些，不拉全库）：")
+        print(f"  {ex['pull_command']}")
     elif not ns.markdown_only:
-        note(ns, "没有待补拉的 LFS 对象。")
+        print("没有待补拉的 LFS 对象。")
     if ex["registered_unused"]:
-        note(ns, "没人引用（可从清单移除，或确认是否该被某张图用到）：")
+        print("没人引用（可从清单移除，或确认是否该被某张图用到）：")
         for p in ex["registered_unused"]:
-            note(ns, f"  {p}")
+            print(f"  {p}")

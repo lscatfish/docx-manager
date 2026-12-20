@@ -977,3 +977,88 @@ def test_low_resolution_uses_width_from_markdown_attribute(tmp_path: Path, capsy
     assert any(":9 " in ln and "fig-b" in ln and "100 mm" in ln for ln in lows), lows
     assert not any(":5 " in ln for ln in lows), "40 mm 那处够用，不该报"
     assert "Markdown" in lows[0] or "width" in lows[0], lows  # 说明宽度来自哪里
+
+
+def _ptr_project(tmp_path: Path) -> Path:
+    """一张 LFS 指针 + 一张缺失（*.png 走 LFS）：list / check / deps 都有东西可输出。"""
+    root = init_project(tmp_path, title="输出")
+    (root / "assets").mkdir(exist_ok=True)
+    (root / "assets" / "p.png").write_bytes(POINTER)
+    (root / ".gitattributes").write_text(
+        "*.png filter=lfs diff=lfs merge=lfs -text\n", encoding="utf-8"
+    )
+    (root / "body" / "01_overview.md").write_text(
+        "# 概述 {#sec:a}\n\n## 背景 {#sec:b}\n\n![甲](../assets/p.png){#fig:a width=50mm}\n\n"
+        "![乙](../assets/gone.png){#fig:b width=50mm}\n",
+        encoding="utf-8",
+        newline="\n",
+    )
+    # 覆盖 init 自带的清单（它登记了 fig-arch → sample.svg，在这里没人用，会多出一条 UNUSED）
+    (root / "assets.toml").write_text(
+        "schema_version = 1\n\n"
+        '[[assets]]\nid = "fig-p"\npath = "assets/p.png"\nlicense = "proprietary"\n\n'
+        '[[assets]]\nid = "fig-gone"\npath = "assets/gone.png"\nlicense = "proprietary"\n',
+        encoding="utf-8",
+        newline="\n",
+    )
+    return root
+
+
+def test_assets_json_outputs_differ_by_subcommand(tmp_path: Path, capsys):
+    """三个子命令的 --format json 以前逐字相同（都带全部字段）。各自成形：
+    list = 引用关系；check = 诊断；deps = 依赖清单 + 补拉命令。"""
+    from helpers import _run
+
+    root = _ptr_project(tmp_path)
+    outs = {}
+    for sub in ("list", "check", "deps"):
+        capsys.readouterr()
+        _run(["--format", "json", "-C", str(root), "assets", sub])
+        outs[sub] = json.loads(capsys.readouterr().out)
+    assert len({json.dumps(o, sort_keys=True) for o in outs.values()}) == 3, (
+        "三个子命令的输出不该相同"
+    )
+    # list：谁引用了什么，没有补拉命令
+    assert [a["path"] for a in outs["list"]["assets"]] == ["assets/gone.png", "assets/p.png"]
+    assert "pull_command" not in outs["list"] and "need_pull" not in outs["list"]
+    # check：诊断，没有依赖清单
+    assert {d["rule_id"] for d in outs["check"]["diagnostics"]} == {
+        "ASSET/LFS-POINTER",
+        "ASSET/MISSING",
+    }
+    assert "assets" not in outs["check"] and "pull_command" not in outs["check"]
+    # deps：清单 + 补拉命令；不重复诊断
+    assert outs["deps"]["need_pull"] == ["assets/gone.png", "assets/p.png"]
+    assert outs["deps"]["pull_command"] == 'git lfs pull --include="assets/gone.png,assets/p.png"'
+    assert outs["deps"]["diagnostics"] == []
+
+
+def test_assets_list_and_deps_output_survives_quiet(tmp_path: Path, capsys):
+    """--quiet 压的是提示行，不是结果。list 的依赖清单、deps 的补拉命令是结果——
+    以前全是 note()，被压得一行不剩。"""
+    from helpers import _run
+
+    root = _ptr_project(tmp_path)
+    assert _run(["--quiet", "-C", str(root), "assets", "list"]) == 0
+    out = capsys.readouterr().out
+    assert "assets/p.png" in out and "assets/gone.png" in out, out
+    assert _run(["--quiet", "-C", str(root), "assets", "deps"]) == 0
+    out = capsys.readouterr().out
+    assert 'git lfs pull --include="assets/gone.png,assets/p.png"' in out, out
+
+
+def test_assets_github_format_falls_back_to_text_for_list_and_deps(tmp_path: Path, capsys):
+    """GitHub Actions 格式只对诊断有意义（check 的 ::error 注解与 lint 一致）。
+    list / deps 没有诊断可标注——以前输出为空；现在退回文本，别让 CI 日志里一片空白。"""
+    from helpers import _run
+
+    root = _ptr_project(tmp_path)
+    assert _run(["--format", "github", "-C", str(root), "assets", "check"]) == 1
+    out = capsys.readouterr().out
+    assert out.startswith("::error file=body/01_overview.md,line=5::title=ASSET/LFS-POINTER"), out
+    assert _run(["--format", "github", "-C", str(root), "assets", "list"]) == 0
+    out = capsys.readouterr().out
+    assert "assets/p.png" in out, out
+    assert _run(["--format", "github", "-C", str(root), "assets", "deps"]) == 0
+    out = capsys.readouterr().out
+    assert "git lfs pull" in out, out
