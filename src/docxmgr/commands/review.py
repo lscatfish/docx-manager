@@ -325,6 +325,7 @@ def _compare_cmd(ns: argparse.Namespace, c: Collector, project) -> int:
         anchored=rec.get("status") == "anchored" and baseline is not None,
     )
     result["incoming_id"] = ns.incoming_id
+    _with_baseline_status(root, baseline, result)
     if ns.out:
         ns.out.write_text(
             json.dumps(result, ensure_ascii=False, indent=2) + "\n", encoding="utf-8", newline="\n"
@@ -365,6 +366,7 @@ def _apply_cmd(ns: argparse.Namespace, c: Collector, project) -> int:
         anchored=rec.get("status") == "anchored" and baseline is not None,
     )
     cmp_["incoming_id"] = ns.incoming_id
+    _with_baseline_status(root, baseline, cmp_)
     if not ns.approve:
         # dry-run：把核对表带编号再打一遍
         emit(
@@ -603,6 +605,13 @@ def _rollback_cmd(ns: argparse.Namespace, c: Collector, project) -> int:
     return OK
 
 
+def _with_baseline_status(root: Path, baseline: dict | None, result: dict) -> None:
+    """把基线状态（current / stale，比源稿 sha）放进比较结果；unresolved 时为 None。"""
+    result["baseline_status"] = (
+        ("current" if _source_matches(root, baseline) else "stale") if baseline else None
+    )
+
+
 def _all_section_bookmarks(root: Path) -> set[str]:
     out: set[str] = set()
     for f in (root / "review").glob("bl-*/baseline.json"):
@@ -626,6 +635,11 @@ def _print_compare(result: dict, ns) -> None:
     print(
         f"来稿 {result.get('incoming_id')}  对基线 {result['baseline_id']}  三方比较（A 基线 / B 来稿 / C 当前 Markdown）"
     )
+    if result.get("baseline_status") == "stale":
+        print(
+            "  ⚠ 这份来稿对的是旧版本：基线登记之后源稿已经改过（review list 里该基线为 stale）。"
+            "下面逐条的裁决仍然有效，但没被采纳的改动请对照当前源稿确认没有被别的方式改过。"
+        )
     print("  " + "，".join(f"{KIND_ZH_CMP.get(k, k)} {v}" for k, v in s.items()))
     for it in result["items"]:
         v = it["verdict"]

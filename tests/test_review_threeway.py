@@ -594,3 +594,56 @@ def test_apply_preserves_line_endings(tmp_path: Path):
         # 没有多余的另一种换行混进来
         lf_only = after.count(b"\n") - after.count(b"\r\n")
         assert (lf_only == 0) if eol == b"\r\n" else (b"\r\n" not in after)
+
+
+def test_incoming_against_stale_baseline_is_flagged(tmp_path: Path, capsys):
+    """来源版本错误：来稿是基于旧基线改的，当前源稿已经变了（基线 stale）。
+    要明确警示"对的是旧版本"，不能让人从一堆冲突里自己猜；比较结果里带 baseline_status。"""
+    root = _project(tmp_path / "p")
+    draft = _draft(
+        root,
+        tmp_path,
+        "b.docx",
+        original_text="本装置采用",
+        suffix="完成计算，结果稳定。",
+        delete_text="旧算法",
+        replace_with="新算法",
+        insert_text="",
+        comment_text="",
+    )
+    with contextlib.redirect_stdout(io.StringIO()):
+        assert _run(["-C", str(root), "review", "import", str(draft)]) == 0
+    # 来稿归档之后，源稿又往前走了（别的途径改的）
+    md = root / "body" / "01_overview.md"
+    md.write_bytes(md.read_bytes().replace("详见附录".encode(), "详见附录（已更新）".encode()))
+    capsys.readouterr()
+    assert (
+        _run(["-C", str(root), "review", "compare", _iid(draft), "--out", str(tmp_path / "c.json")])
+        == 0
+    )
+    out = capsys.readouterr().out
+    rec = json.loads((tmp_path / "c.json").read_text(encoding="utf-8"))
+    assert rec["baseline_status"] == "stale"
+    assert "旧版本" in out or "已过时" in out, out
+    # 警示不妨碍逐条裁决：第 3 段 C 改了、第 1 段没动——来稿改的是第 1 段，仍是候选
+    (cand,) = [x for x in rec["items"] if x.get("kind") == "replace"]
+    assert cand["verdict"] == "candidate"
+    # 基线与源稿一致时：不警示
+    root2 = _project(tmp_path / "q")
+    draft2 = _draft(
+        root2,
+        tmp_path,
+        "b2.docx",
+        original_text="本装置采用",
+        suffix="完成计算，结果稳定。",
+        delete_text="旧算法",
+        replace_with="新算法",
+        insert_text="",
+        comment_text="",
+    )
+    with contextlib.redirect_stdout(io.StringIO()):
+        assert _run(["-C", str(root2), "review", "import", str(draft2)]) == 0
+    capsys.readouterr()
+    assert _run(["-C", str(root2), "review", "compare", _iid(draft2)]) == 0
+    out2 = capsys.readouterr().out
+    assert "旧版本" not in out2 and "已过时" not in out2
