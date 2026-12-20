@@ -5,6 +5,53 @@
 
 ---
 
+## 2026-12-21 02:25 — 阶段 4 关闭（tag `stage-4` → `9ae59da`）；阶段 5 开工前的设计输入
+
+**tag `stage-4`**（注释 tag）指向 `9ae59da`。`stage-3` 之后 28 个提交、26 文件 +4696/−195。
+**228 passed** + 4（word）；ruff / format 干净；两样例 lint·build·verify 全退出 0。
+规则 157 / 114 active / 43 planned；`tests/test_assets.py` 49 条。
+
+### 收口时最后几件事
+
+- `s4-lfs-docs2` 交回 `docs/assets-and-lfs.md`（77 KB、62 段带提交指纹的转录，含真实 git-lfs 端到端实验）。
+  我独立实跑 14 段比对：12 段逐字一致；`tpl-ptr-check` 只差文档把绝对路径换成占位符；`lfs-deps` 是实验
+  中间状态（克隆后、pull 前），仓库已被实验拉过、不可原地重现——正是指纹机制的意义。§9 引用 `brief.md:86`
+  逐句核对属实、不编造价格。子代理本轮报并已修 4 条真缺陷（嵌套 off-by-one、归因回归、提示自指、提示重复）。
+- 它新指出的 L9（`--quiet` 压掉 `check --markdown-only` 的提醒）记为 open-questions **Q24**，未改。
+- `s3-verify-docs` 在阶段 3 收尾时**漏划**（work-log:133 已记"三轮实跑定稿"，TODO 已清，tag 打在它之后），
+  现补划 done。
+- 01:52 的 HEAD 误切险情：见下节。安全核查（一次性 worktree）证实 22 个提交里只有 `0f17acd` / `fc8ad6a`
+  格式不对（就是 `apply_patch` 弄坏缩进的那两处），`a0d85ef` 修回，没有别的漏网。
+
+### 阶段 5 的设计输入（直接来自阶段 0 勘察，不必再碰 DigitalTwin）
+
+任务书 `brief.md:99–106`：Word 来稿回收、版本和人工裁决。`docs/stage-0/survey-assets.md` §7 已对 9 份历史来稿
+做了静态体检，§7.3 的 8 条观察就是回收器的约束：
+
+1. **修订形态单一**：391 处 `w:ins` / `w:del`，移动与表格单元格修订 0，纯格式修订只有 9 处（v79 的
+   `rPrChange` / `pPrChange`）。第一版覆盖 ins / del + 批注 + 格式修订"可见不采纳"即可处理现有全部样本。
+2. **批注锚点完整**（`commentRangeStart` = `commentReference` = 批注数），无回复、无已解决标记。
+3. **两种改稿风格**：Word + 修订 + 批注；WPS + 批注 / WPS + 修订。v79 两份按章节范围拆分、时间窗有包含关系。
+4. **WPS 往返会改写 docx 结构**（同一底稿 Word 36.2 MB vs WPS 19.0 MB；媒体重压缩；`w:hyperlink` 97 → 0、
+   `HYPERLINK` 域 0 → 97；SVG 部件改 Override）→ **来稿回收不能靠媒体哈希对图，不能假设目录结构**；
+   锚点只能建立在文本 / 结构上。
+5. 图号是静态文本，交叉引用不靠域（只有 `PAGEREF` 97 + `TOC` 1）。
+6. `oMath` 233 个全是行内公式，各版本数量稳定。
+7. **作者信息分布在四处**（修订/批注的 `w:author`、`dc:creator`、`cp:lastModifiedBy`、WPS 的 `people.xml`）
+   → 对外分发前要脱敏（H5）；回收器的输出（候选补丁、核对表）不带作者真名，用代号。
+
+历史样本：v104 电控批注（Word，ins 21 / del 39 / 批注 20）、v79 两份修订（WPS，ins 102/134 / del 20/28）、
+v111 修改版（ins 22 / del 25）、v105 / v75 / v104-WPS 只有批注。只读对照，不入包。
+
+### 下一步
+
+阶段 5 叶子顺序：`s5-export`（导出审阅稿，绑定基线 / 源 commit / 锚点 / 模板版本）→ `s5-revisions`
+（读修订与批注，分开登记；同处删旧插新 = 替换；格式修订可见不采纳）→ `s5-unparseable`（移动 / 表格 /
+公式 / 嵌入对象标待人工）→ `s5-threeway`（A/B/C）→ `s5-apply`（默认 dry-run）→ `s5-archive` → `s5-versions`
+→ `s5-tests`（脱敏小样例）→ `s5-empirical`（历史来稿只读实证）→ `s5-docs` → tag `stage-5`。
+
+---
+
 ## 2026-12-21 02:05 — 阶段 4：14 条缺陷全部修完（含 ADR 抓到的三条"假绿"）；ADR 008 收口
 
 **提交链**（接 00:35 节的 `9d7f718`）：`1efa98c` H9 → `3855f7c` gitattributes 模式 → `97ee4ae` 去重 →
