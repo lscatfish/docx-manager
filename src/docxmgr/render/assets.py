@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import re
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
@@ -111,8 +112,98 @@ def _rel_for_ctx(ctx, path: Path) -> str:
         return path.as_posix()
 
 
+SVG_ROOT = re.compile(rb"<svg\b([^>]*)>", re.S)
+_PX_PER = {
+    "": 1.0,
+    "px": 1.0,
+    "mm": 96 / 25.4,
+    "cm": 96 / 2.54,
+    "in": 96.0,
+    "pt": 96 / 72,
+    "pc": 16.0,
+    "em": 16.0,
+}
+
+
+def svg_intrinsic_px(svg: bytes) -> tuple[float, float] | None:
+    """SVG 的固有像素尺寸：根元素 width/height（像素或物理单位，96 dpi）→ 否则 viewBox → 否则 None。
+
+    Inkscape / Visio 导出的 SVG 常写 width="168mm"：resvg 直接报 "invalid size"（真实项目 7 张图），
+    以前 PNG 后备又一律按 1600px 宽转，默认显示尺寸全乱。
+    """
+    m = SVG_ROOT.search(svg)
+    if not m:
+        return None
+    attrs = m.group(1)
+
+    def _num(name: str) -> tuple[float, str] | None:
+        a = re.search(name.encode() + rb'\s*=\s*"\s*([-+]?\d*\.?\d+)\s*([a-zA-Z%]*)"', attrs)
+        if not a:
+            return None
+        v = float(a.group(1))
+        unit = a.group(2).decode("ascii")  # bytes 模式的 group 是 bytes：先解码再查表 / 比较
+        if v <= 0 or unit == "%":
+            return None
+        return v, unit
+
+    w, h = _num("width"), _num("height")
+    if w and h:
+        return w[0] * _PX_PER.get(w[1], 1.0), h[0] * _PX_PER.get(h[1], 1.0)
+    vb = re.search(rb'viewBox\s*=\s*"\s*([-\d.]+)[ ,]+([-\d.]+)[ ,]+([-\d.]+)[ ,]+([-\d.]+)', attrs)
+    if vb:
+        vw, vh = float(vb.group(3)), float(vb.group(4))
+        if w and vw > 0:  # 只有 width：按 viewBox 的宽高比
+            return w[0] * _PX_PER.get(w[1], 1.0), w[0] * _PX_PER.get(w[1], 1.0) * vh / vw
+        return vw, vh
+    return None
+
+
+def _normalize_svg_size(svg: bytes, intrinsic: tuple[float, float] | None) -> bytes:
+    """把根元素上带物理单位的 width/height 换成像素值（只动根标签，不改内容）。
+
+    resvg 不认 width="168mm"（报 "SVG has an invalid size"，传 width= 参数也救不了）；
+    归一化成像素或只留 viewBox 就能转——实测。缓存键仍是原 svg 的 sha：同一张图只归一化一次。
+    """
+    if not intrinsic:
+        return svg
+    m = SVG_ROOT.search(svg)
+    if not m:
+        return svg
+
+    def _fix(mm):
+        name, val, unit_b = mm.group(1), mm.group(2), mm.group(3)
+        unit = unit_b.decode("ascii")  # bytes 模式的 group 是 bytes：解码后再比较 / 查表
+        if unit in ("", "px"):
+            return mm.group(0)
+        px = float(val) * _PX_PER.get(unit, 1.0)
+        return name + b'="' + f"{px:.2f}".encode() + b'"'
+
+    tag = re.sub(
+        rb'(width|height)\s*=\s*"\s*([-+]?\d*\.?\d+)\s*([a-zA-Z%]*)"', _fix, m.group(0), count=2
+    )
+    return svg[: m.start()] + tag + svg[m.end() :]
+
+
+def _raster_dpi(ctx) -> int:
+    """profile [assets.svg].raster_min_dpi（默认 300）。以前渲染层不读它——profile 里写了不生效。"""
+    try:
+        v = int(
+            ((getattr(ctx, "profile", None).data if getattr(ctx, "profile", None) else {}) or {})
+            .get("assets", {})
+            .get("svg", {})
+            .get("raster_min_dpi")
+            or 300
+        )
+    except Exception:
+        v = 300
+    return max(96, v)
+
+
 def _svg_to_png(ctx, path: Path, svg: bytes, f) -> bytes | None:
-    """resvg-py 转换；缓存键 = sha256(svg) + 宽度。转换器缺失报 ASSET/CONVERTER-MISSING。"""
+    """resvg-py 转换；缓存键 = sha256(svg) + 宽度。转换器缺失报 ASSET/CONVERTER-MISSING。
+
+    宽度 = 固有像素 × raster_min_dpi / 96，保证后备图在显示尺寸下够清晰；拿不到固有尺寸时退回 1600px。
+    """
     try:
         import resvg_py
     except ImportError:
@@ -128,13 +219,25 @@ def _svg_to_png(ctx, path: Path, svg: bytes, f) -> bytes | None:
         return None
     cache_dir = Path(tempfile.gettempdir()) / "docxmgr-svg-cache"
     cache_dir.mkdir(exist_ok=True)
-    key = hashlib.sha256(svg).hexdigest()[:24]
+    dpi = _raster_dpi(ctx)
+    key = hashlib.sha256(svg + f"@{dpi}".encode()).hexdigest()[:24]
     cache = cache_dir / f"{key}.png"
     if cache.is_file():
         return cache.read_bytes()
+    target_w = 1600
+    try:
+        intrinsic = svg_intrinsic_px(svg)
+        if intrinsic:
+            target_w = max(1, round(intrinsic[0] * dpi / 96))
+    except Exception:
+        intrinsic = None
     try:
         png_bytes = bytes(
-            resvg_py.svg_to_bytes(svg_string=svg.decode("utf-8"), width=1600, background="white")
+            resvg_py.svg_to_bytes(
+                svg_string=_normalize_svg_size(svg, intrinsic).decode("utf-8"),
+                width=target_w,
+                background="white",
+            )
         )
     except Exception as exc:
         ctx.collector.add(
