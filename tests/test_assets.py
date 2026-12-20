@@ -489,3 +489,57 @@ def test_svg_font_missing_only_when_whole_chain_is_unavailable(tmp_path: Path, c
     for other in ("good.svg", "paths.svg", "outlined.svg"):
         assert not any(other in ln for ln in hits), f"{other} 不该有字体诊断：{hits}"
     assert "转为轮廓" in hits[0], hits[0]
+
+
+def test_two_projects_with_same_named_but_different_images_do_not_cross(tmp_path: Path):
+    """任务书阶段 4 过关标准："两个项目互不污染"；金样要求"同名图不会互换"。
+    两个项目各有 assets/fig.svg（同名、内容不同），各自构建后嵌进 docx 的必须是自己的那份。
+    转换缓存按内容哈希寻址，所以同名不同内容不会互串；产物目录也各归各。"""
+    import hashlib
+    import zipfile
+
+    made = {}
+    for tag, fill in (("甲", "#ff0000"), ("乙", "#0000ff")):
+        root = init_project(tmp_path / tag, title=f"项目{tag}")
+        (root / "assets").mkdir(exist_ok=True)
+        svg = (
+            '<svg xmlns="http://www.w3.org/2000/svg" width="40" height="20">'
+            f'<rect width="40" height="20" fill="{fill}"/></svg>'
+        )
+        (root / "assets" / "fig.svg").write_text(svg, encoding="utf-8")
+        (root / "body" / "01_overview.md").write_text(
+            "# 概述 {#sec:a}\n\n## 背景 {#sec:b}\n\n![图](../assets/fig.svg){#fig:a width=60mm}\n",
+            encoding="utf-8",
+            newline="\n",
+        )
+        made[tag] = (root, svg)
+
+    # 交替构建两次：若缓存按文件名寻址，第二次会把第一次的图给第二个项目
+    for _ in range(2):
+        for tag, (root, _) in made.items():
+            assert _run(["-C", str(root), "build"]) == 0, tag
+
+    pngs = {}
+    for tag, (root, svg) in made.items():
+        docx = next((root / "build").glob("*.docx"))
+        with zipfile.ZipFile(docx) as z:
+            names = [n for n in z.namelist() if n.startswith("word/media/")]
+            embedded_svg = [z.read(n) for n in names if n.endswith(".svg")]
+            # PNG 后备才是走转换缓存的那一份——原生 SVG 直接嵌入，不经过缓存，查不出缓存串没串
+            pngs[tag] = [z.read(n) for n in names if n.endswith(".png")]
+        assert len(embedded_svg) == 1, (tag, embedded_svg)
+        assert (
+            hashlib.sha256(embedded_svg[0]).hexdigest() == hashlib.sha256(svg.encode()).hexdigest()
+        ), f"项目{tag} 的 docx 里嵌的不是自己的图——同名图被互换了"
+    # 红、蓝两个矩形转出的 PNG 后备必然不同；若转换缓存按文件名寻址，两边会拿到同一张
+    assert pngs["甲"] and pngs["乙"], "应有 SVG 的 PNG 后备"
+    assert set(pngs["甲"]).isdisjoint(pngs["乙"]), "两个项目的 PNG 后备是同一张——转换缓存互串了"
+    # 产物目录各归各。两个项目的 project_id 相同（init 的默认值），所以 build/ 里有同名文件——
+    # 不能拿"对方目录里有同名文件"当证据（它们各在自己的目录里）；要比内容：两份 docx 嵌的图不同，
+    # 文件本身必然不同。
+    (a, _), (b, _) = made.values()
+    a_docx = next((a / "build").glob("*.docx"))
+    b_docx = next((b / "build").glob("*.docx"))
+    assert a_docx.parent != b_docx.parent and a_docx.read_bytes() != b_docx.read_bytes(), (
+        "两个项目的产物被写成了同一份"
+    )
