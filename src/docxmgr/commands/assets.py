@@ -80,7 +80,9 @@ def run(ns: argparse.Namespace) -> int:
         return CONFIG
     c = Collector()
     project = load_project(ns.project_dir, c)
-    if project is None or (c.has_error and cmd != "check"):
+    if project is None or c.has_error:
+        # 配置 / 清单本身的 error：退出码 3（与 lint / build / list / deps 一致）。
+        # 以前 check 例外——带着配置 error 继续跑，最后按诊断退出 1，和别的命令不一致。
         emit(c, fmt=ns.format, command="assets")
         if project is not None:
             print("错误：项目配置有 error（用 docxmgr assets check 看详情）", file=sys.stderr)
@@ -89,17 +91,32 @@ def run(ns: argparse.Namespace) -> int:
     from ..assets import check_assets
 
     docs = _docs(project)
+    partial = False
     if ns.part:
         wanted = set(ns.part)
-        docs = [(p, d) for p, d in docs if p.id in wanted]
-    if not docs:
-        print("错误：--part 没有匹配到任何部件", file=sys.stderr)
-        return CONFIG
+
+        def name_of(p) -> str:
+            return p.id or p.role  # cover / toc 这类部件没有 id，用角色名
+
+        matched = [p for p in project.manifest.parts if name_of(p) in wanted]
+        no_source = [name_of(p) for p in matched if p.source is None]
+        if no_source or not matched:
+            # --part toc：toc 是角色名，这个部件本身没有 Markdown 源文件——不是"没匹配到"
+            msg = (
+                f"错误：--part {', '.join(no_source)} 是没有 Markdown 源文件的部件，不是图片依赖的来源"
+                if no_source
+                else "错误：--part 没有匹配到任何部件（部件 ID 见 document.toml 的 [[parts]]）"
+            )
+            print(msg, file=sys.stderr)
+            return CONFIG
+        docs = [(p, d) for p, d in docs if name_of(p) in wanted]
+        partial = True  # 只看了部分部件："清单里谁没人用"没法回答
 
     if ns.markdown_only:
         report = _usage_only(docs, project)
     else:
-        report = check_assets(project, docs, c)
+        report = check_assets(project, docs, c, judge_unused=not partial)
+    report.partial = partial
 
     if cmd == "check":
         if ns.markdown_only:
@@ -107,6 +124,8 @@ def run(ns: argparse.Namespace) -> int:
                 ns,
                 "仅看 Markdown：不检查文件是否存在、是否为 LFS 指针（去掉 --markdown-only 做完整预检）",
             )
+        if partial:
+            note(ns, "只看了所选部件：没判定哪些资产没人用（去掉 --part 看全项目）")
         emit(c, fmt=ns.format, command="assets", extra=_extra(report, ns, project))
         return DIAGNOSTICS if c.has_error else OK
 
@@ -182,8 +201,11 @@ def _extra(report, ns, project) -> dict:
         for e in (am.entries if am is not None else [])
         if e.path.replace("\\", "/") not in report.used_by
     )
+    if report.partial:
+        registered_unused = []  # 只看了部分部件：不能说谁没人用
     return {
         "markdown_only": bool(ns.markdown_only),
+        "partial": report.partial,
         "assets": items,
         "registered_unused": registered_unused,
         "need_pull": need,
@@ -218,6 +240,9 @@ def _print_list(ns, report, project) -> None:
         for e in (am.entries if am is not None else [])
         if e.path.replace("\\", "/") not in report.used_by
     ]
+    if report.partial:
+        unused = []  # 只看了部分部件：不能说谁没人用
+        note(ns, "只看了所选部件：没判定哪些资产没人用（去掉 --part 看全项目）")
     if unused:
         note(ns, "清单里登记但没人引用：")
         for e in unused:

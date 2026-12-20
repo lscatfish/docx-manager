@@ -816,3 +816,77 @@ def test_pointer_size_uses_fitting_unit(tmp_path: Path, capsys):
     assert got["m.png"] == "482.1 kB", got
     assert got["l.png"] == "7.3 GB", got
     assert "0.0 MB" not in out
+
+
+def test_assets_check_config_error_exits_3(tmp_path: Path, capsys):
+    """配置错的退出码约定是 3（lint / build / assets list / deps 都是 3）；assets check 以前是 1。"""
+    from helpers import _run
+
+    root = init_project(tmp_path, title="配置错")
+    m = root / "document.toml"
+    m.write_text(
+        m.read_text(encoding="utf-8").replace('role = "body"', 'role = "no-such-role"', 1),
+        encoding="utf-8",
+        newline="\n",
+    )
+    assert _run(["-C", str(root), "assets", "check"]) == 3
+    assert "CFG/" in capsys.readouterr().out
+
+
+def test_part_filter_does_not_report_other_parts_assets_as_unused(tmp_path: Path, capsys):
+    """--part 只看一个部件时，"清单里谁没人用"这个问题没法回答（别的部件没看）。
+    以前把别的部件正在引用的图报成"登记但没人引用"+ ASSET/UNUSED——用户可能据此把一张
+    正在用的图从清单删掉。现在 --part 下不判 UNUSED，并说明只看了所选部件。"""
+    from helpers import _run
+
+    root = init_project(tmp_path, title="按部件看")
+    (root / "assets").mkdir(exist_ok=True)
+    (root / "assets" / "x.png").write_bytes(_png())
+    (root / "assets" / "y.png").write_bytes(_png())
+    (root / "assets.toml").write_text(
+        "schema_version = 1\n\n"
+        '[[assets]]\nid = "fig-x"\npath = "assets/x.png"\nlicense = "proprietary"\n\n'
+        '[[assets]]\nid = "fig-y"\npath = "assets/y.png"\nlicense = "proprietary"\n',
+        encoding="utf-8",
+        newline="\n",
+    )
+    (root / "body" / "01_overview.md").write_text(
+        "# 概述 {#sec:a}\n\n## 背景 {#sec:b}\n\n![甲](../assets/x.png){#fig:a width=60mm}\n",
+        encoding="utf-8",
+        newline="\n",
+    )
+    (root / "appendix" / "a_checklist.md").write_text(
+        "# 附录 {#sec:c}\n\n![乙](../assets/y.png){#fig:b width=60mm}\n",
+        encoding="utf-8",
+        newline="\n",
+    )
+    # 全项目：两张图都有人用
+    assert _run(["-C", str(root), "assets", "check"]) == 0
+    assert "UNUSED" not in capsys.readouterr().out
+    # 只看正文：不能说 fig-y 没人用
+    assert _run(["-C", str(root), "assets", "check", "--part", "ch-overview"]) == 0
+    out = capsys.readouterr().out
+    assert "ASSET/UNUSED" not in out, out
+    assert "fig-y" not in out, out
+    assert "只看了所选部件" in out, out  # 明说没判 UNUSED
+    assert _run(["-C", str(root), "assets", "list", "--part", "ch-overview"]) == 0
+    out = capsys.readouterr().out
+    assert "没人引用" not in out and "fig-y" not in out, out
+    assert "只看了所选部件" in out, out
+    assert (
+        _run(["--format", "json", "-C", str(root), "assets", "deps", "--part", "ch-overview"]) == 0
+    )
+    data = json.loads(capsys.readouterr().out)
+    assert data["registered_unused"] == [], data["registered_unused"]
+
+
+def test_part_filter_on_a_part_without_source_says_so(tmp_path: Path, capsys):
+    """--part toc：toc 没有 Markdown 源文件，不是"没有匹配到任何部件"。"""
+    from helpers import _run
+
+    root = init_project(tmp_path, title="无源部件")
+    code = _run(["-C", str(root), "assets", "list", "--part", "toc"])
+    err = capsys.readouterr().err
+    assert code == 3
+    assert "没有 Markdown 源文件" in err, err
+    assert "没有匹配到任何部件" not in err, err

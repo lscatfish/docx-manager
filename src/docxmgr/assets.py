@@ -250,6 +250,7 @@ class AssetReport:
         default_factory=dict
     )  # path -> [(file, line)]
     by_id: dict[str, AssetFact] = field(default_factory=dict)  # asset ID -> fact
+    partial: bool = False  # 只看了部分部件（--part）："谁没人用"没法回答
 
 
 def _rel(p: Path, root: Path) -> str:
@@ -267,7 +268,9 @@ def _figures(doc):
             yield from b.items
 
 
-def check_assets(project, docs: list[tuple[object, object]], c: Collector) -> AssetReport:
+def check_assets(
+    project, docs: list[tuple[object, object]], c: Collector, *, judge_unused: bool = True
+) -> AssetReport:
     """整清单对账：清单 ↔ 磁盘 ↔ Markdown。不构建、不联网。
 
     与渲染层同一条路径解析规则：Figure 的 src_path 相对 .md 所在目录（清单 path_base=file）
@@ -384,7 +387,8 @@ def check_assets(project, docs: list[tuple[object, object]], c: Collector) -> As
     if am is not None:
         for e in am.entries:
             rel = e.path.replace("\\", "/")
-            if rel not in report.used_by:
+            # 只看了部分部件（--part）时不判"没人用"：别的部件没看，这个结论下不了
+            if judge_unused and rel not in report.used_by:
                 _unused(c, e, manifest_name, line_of.get(e.id))
             if e.license is None:
                 c.add(
