@@ -35,6 +35,20 @@ SVG_LEAD = re.compile(rb"^\s*(<\?xml|<!--|<!DOCTYPE|<svg)", re.I)
 LFS_POINTER = re.compile(rb"^version https://git-lfs\.github\.com/spec/v1\s*$", re.M)
 LFS_OID = re.compile(rb"^oid sha256:([0-9a-f]{64})$", re.M)
 LFS_SIZE = re.compile(rb"^size (\d+)$", re.M)
+# SVG 文字依赖的字体：font-family="A, B, C" 或 style="font-family: A, B"（属性与样式两种写法都收）
+# 两种写法分开收，否则 'SimHei', sans-serif 会在第一个引号处被截断只剩 SimHei：
+#   font-family="A, B"            → 值被双引号包着，内部允许单引号
+#   style="font-family:'A', B;…"  → 到分号或 style 的结束引号为止
+SVG_FONT_FAMILY = re.compile(rb"""font-family\s*=\s*"([^"]+)"|font-family\s*:\s*([^;"]+)""", re.I)
+GENERIC_FAMILIES = {
+    "serif",
+    "sans-serif",
+    "monospace",
+    "cursive",
+    "fantasy",
+    "system-ui",
+    "inherit",
+}
 
 MEDIA_BY_EXT = {
     ".png": "image/png",
@@ -82,6 +96,51 @@ def jpeg_size(data: bytes) -> tuple[int, int] | None:
             return None
         i += 2 + seg_len
     return None
+
+
+def svg_font_families(data: bytes) -> list[tuple[str, ...]]:
+    """SVG 里每个 font-family 声明的**整条回退链**（按顺序，去掉引号）。没有 <text>/<tspan> 的图返回空。
+
+    返回链而不是只返回首选：样例写的是 "SimSun, 宋体, serif"——模板里登记的是中文名"宋体"，
+    同一个字体的中英文名不同。只有整条链在项目模板里一个都找不到，才算字体缺失。
+    """
+    if b"<text" not in data and b"<tspan" not in data:
+        return []
+    chains: list[tuple[str, ...]] = []
+    for m in SVG_FONT_FAMILY.finditer(data):
+        raw = m.group(1) or m.group(2)  # 属性写法落在组 1，style 写法落在组 2
+        fams = tuple(
+            p.strip(" \"'") for p in raw.decode("utf-8", "replace").split(",") if p.strip(" \"'")
+        )
+        if fams:
+            chains.append(fams)
+    return chains
+
+
+_RFONTS_TAG = re.compile(r"<w:rFonts\b([^>]*)/?>")  # 只在 rFonts 标签内取属性
+_RFONTS_ATTR = re.compile(r'w:(?:ascii|hAnsi|eastAsia|cs)="([^"]+)"')
+
+
+def project_fonts(project) -> set[str]:
+    """项目模板里声明的字体集合（小写）——"这个项目用什么字体"的权威来源。
+
+    不是 profile：profile 的 [styles] 只是"角色 → 样式显示名"（body: Body Text），里面没有字体。
+    真正的字体在基准模板 .docx 的 styles.xml（每个样式的 w:rFonts）。读它，所以核心不用硬编码
+    任何具体字体（H6），换模板就换字体集合。
+    """
+    try:
+        import zipfile
+
+        with zipfile.ZipFile(project.manifest.template_path) as z:
+            xml = z.read("word/styles.xml").decode("utf-8")
+    except OSError, KeyError, AttributeError:
+        return set()
+    # 不能对整份 XML 扫属性：w:lang 里也有 w:eastAsia="zh-CN"（那是语言代码，不是字体）
+    return {
+        a.group(1).lower()
+        for tag in _RFONTS_TAG.finditer(xml)
+        for a in _RFONTS_ATTR.finditer(tag.group(1))
+    }
 
 
 def lfs_tracked(root: Path, path: Path) -> bool:
@@ -168,6 +227,7 @@ def check_assets(project, docs: list[tuple[object, object]], c: Collector) -> As
     am = getattr(project, "assets", None)  # 清单文件不存在时就是 None：只做磁盘 ↔ Markdown 对账
     manifest_name = am.path.name if am is not None else "assets.toml"
     line_of = am.line_of if am is not None else {}  # asset ID → 清单里该条目的行号
+    fonts = project_fonts(project)
     report = AssetReport()
     base_is_file = getattr(project.manifest, "assets_path_base", "file") == "file"
 
@@ -236,7 +296,9 @@ def check_assets(project, docs: list[tuple[object, object]], c: Collector) -> As
             rel = _rel(p, root)
             fact = fact_for(p, rel)
             report.used_by.setdefault(rel, []).append((fig.src.file, fig.src.line_start))
-            _check_fact(fact, c, loc, root=root, manifest_name=manifest_name, line_of=line_of)
+            _check_fact(
+                fact, c, loc, root=root, manifest_name=manifest_name, line_of=line_of, fonts=fonts
+            )
 
     # ---- 2. 清单自身：没用到的、没声明许可的 ----
     if am is not None:
@@ -275,6 +337,7 @@ def _check_fact(
     root: Path,
     manifest_name: str,
     line_of: dict[str, int],
+    fonts: set[str],
 ) -> None:
     """对一张被引用的图逐条核对。顺序：先"有没有本体"，再"本体对不对"。"""
     e = f.entry
@@ -344,6 +407,29 @@ def _check_fact(
                 location=loc,
             )
         )
+    if f.media_type == "image/svg+xml":
+        # SVG 里的文字依赖查看端有字体：某条 font-family 回退链**整条**都不在项目模板的字体里时，
+        # 转 PNG 后备或在别的机器上会回退成别的字体，中文可能变方块——必须可见（warn）。
+        chains = svg_font_families(f.abs_path.read_bytes())
+        dead = [
+            chain
+            for chain in chains
+            if not any(fam.lower() in fonts for fam in chain)
+            and not any(fam.lower() in GENERIC_FAMILIES for fam in chain)
+        ]
+        if dead and fonts:  # 模板没登记任何字体时不判（没有依据）
+            c.add(
+                Diagnostic(
+                    "ASSET/SVG-FONT-MISSING",
+                    get("ASSET/SVG-FONT-MISSING").default,
+                    f"SVG 的文字依赖项目模板没有的字体：{'；'.join(', '.join(c) for c in dead)}（{f.path}）",
+                    expected="font-family 回退链里至少一个是项目模板登记的字体："
+                    + "、".join(sorted(fonts)[:6])
+                    + ("…" if len(fonts) > 6 else ""),
+                    suggestion="把图中文字转为轮廓（path）后重新导出，或在回退链里加上模板登记的字体",
+                    location=loc,
+                )
+            )
     if e is not None and e.sha256 and e.sha256.lower() != (f.sha256 or ""):
         c.add(
             Diagnostic(

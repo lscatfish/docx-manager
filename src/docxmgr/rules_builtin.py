@@ -280,6 +280,12 @@ for rid, title, desc, kw in _rows(
             {"default": Severity.WARN},
         ),
         (
+            "ASSET/SVG-FONT-MISSING",
+            "SVG 文字依赖未声明的字体",
+            "SVG 的 <text> 用了 profile 未声明的 font-family（整条回退链都不可用）；转 PNG 后备或在别的机器上会回退成别的字体，中文可能变方块",
+            {"default": Severity.WARN, "layer": "profile"},
+        ),
+        (
             "ASSET/LOW-RESOLUTION",
             "分辨率不足",
             "栅格图在显示尺寸下有效 DPI 低于阈值",
@@ -800,6 +806,7 @@ ACTIVE_NOW = {
     "ASSET/UNREGISTERED",
     "ASSET/UNKNOWN-ID",
     "ASSET/UNUSED",
+    "ASSET/SVG-FONT-MISSING",
 }
 for _rid in ACTIVE_NOW:
     STATUS[_rid] = "active"

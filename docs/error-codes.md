@@ -29,21 +29,22 @@
 |---|---|---|---|---|---|---|---|---|
 | `ASSET/CONVERT-FAILED` | SVG 转换失败 | error | info | TOOL | core |  | active | resvg 无法把 SVG 转成 PNG 后备 |
 | `ASSET/CONVERTER-MISSING` | 转换器缺失 | error | info | TOOL | core |  | active | SVG→PNG 需要 resvg-py（可选 extra svg） |
-| `ASSET/HASH-MISMATCH` | 资产哈希不符 | error | info | TOOL | core |  | planned | 资源清单登记的 sha256 与文件不一致（源图被改动） |
+| `ASSET/HASH-MISMATCH` | 资产哈希不符 | error | info | TOOL | core |  | active | 资源清单登记的 sha256 与文件不一致（源图被改动） |
 | `ASSET/LFS-POINTER` | LFS 指针 | error | error | TOOL | core |  | active | 文件内容是 Git LFS 指针而非本体；报告 asset ID、路径、类别与最小补拉命令 |
-| `ASSET/LOW-RESOLUTION` | 分辨率不足 | warn | info | TOOL | profile |  | planned | 栅格图在显示尺寸下有效 DPI 低于阈值 |
-| `ASSET/MEDIA-TYPE-MISMATCH` | 扩展名与内容不符 | warn | info | TOOL | core |  | planned | 文件魔数与扩展名不一致 |
+| `ASSET/LOW-RESOLUTION` | 分辨率不足 | warn | info | TOOL | profile |  | active | 栅格图在显示尺寸下有效 DPI 低于阈值 |
+| `ASSET/MEDIA-TYPE-MISMATCH` | 扩展名与内容不符 | warn | info | TOOL | core |  | active | 文件魔数与扩展名不一致 |
 | `ASSET/MISSING` | 资产文件缺失 | error | info | TOOL | core |  | active | 图片/模板文件不存在 |
-| `ASSET/NO-LICENSE` | 缺许可信息 | warn | info | TOOL | core |  | planned | 资源清单条目缺 license 字段 |
+| `ASSET/NO-LICENSE` | 缺许可信息 | warn | info | TOOL | core |  | active | 资源清单条目缺 license 字段 |
 | `ASSET/OUTSIDE-ROOT` | 资产越出项目根 | error | info | TOOL | core |  | active | 图片路径解析后越出项目根目录 |
 | `ASSET/REMOTE-URL` | 远程图片 | error | info | TOOL | core |  | active | http(s) 图片不会被拉取；资源必须在本地 |
 | `ASSET/REPLACED-IN-REVIEW` | 来稿替换了图片 | info | info | TOOL | core |  | planned | word/media 里的图与 assets.toml 的 sha256 不同；候选写入 assets/ 不覆盖源图 |
 | `ASSET/SVG-EXTERNAL` | SVG 外部依赖 | warn | info | TOOL | core |  | active | 外链 CSS/字体/图片、DOCTYPE；渲染环境可能缺失 |
+| `ASSET/SVG-FONT-MISSING` | SVG 文字依赖未声明的字体 | warn | info | TOOL | profile |  | active | SVG 的 <text> 用了 profile 未声明的 font-family（整条回退链都不可用）；转 PNG 后备或在别的机器上会回退成别的字体，中文可能变方块 |
 | `ASSET/SVG-UNSAFE` | SVG 不安全 | error | error | TOOL | core |  | active | 含 <script>、事件属性、外链脚本、foreignObject、外部实体 |
-| `ASSET/UNKNOWN-ID` | 未知资产 ID | error | info | TOOL | core |  | planned | 引用的资源清单条目不存在 |
-| `ASSET/UNREGISTERED` | 未登记的资产 | warn | info | TOOL | core |  | planned | 被引用的图片不在资源清单中（缺来源/许可/哈希） |
+| `ASSET/UNKNOWN-ID` | 未知资产 ID | error | info | TOOL | core |  | active | 引用的资源清单条目不存在 |
+| `ASSET/UNREGISTERED` | 未登记的资产 | warn | info | TOOL | core |  | active | 被引用的图片不在资源清单中（缺来源/许可/哈希） |
 | `ASSET/UNSUPPORTED-FORMAT` | 不支持的图片格式 | error | info | TOOL | core |  | active | 仅支持 png/jpg/jpeg/svg |
-| `ASSET/UNUSED` | 未使用的资产 | info | info | TOOL | core |  | planned | 资源清单条目未被任何部件引用 |
+| `ASSET/UNUSED` | 未使用的资产 | info | info | TOOL | core |  | active | 资源清单条目未被任何部件引用 |
 | `BIB/BAD-TYPE` | 文献类型标识 | error | info | TOOL | profile |  | active | type 应为 J/M/C/D/R/S/P/N/EB/DB/CP/G/A/CM/DS/PP/Z 之一 |
 | `BIB/BAD-YEAR` | 年份格式 | error | info | TOOL | core |  | planned | year 应为四位整数 |
 | `BIB/DUP-KEY` | 文献键重复 | error | info | TOOL | core |  | active | references.toml 中 key 重复 |

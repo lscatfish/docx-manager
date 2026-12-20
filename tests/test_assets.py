@@ -404,3 +404,88 @@ def test_assets_is_no_longer_a_stub():
     import docxmgr.commands.stubs as stubs
 
     assert not hasattr(stubs, "register_assets")
+
+
+# ---------------- SVG 文字依赖的字体 ----------------
+
+
+def _svg_project(tmp_path: Path) -> Path:
+    """四种 SVG：一条整条不可用的回退链 / 链里有通用族 / 命中模板的中文名 / 无文字与已转轮廓。"""
+    root = init_project(tmp_path, title="字体")
+    (root / "assets").mkdir(exist_ok=True)
+    (root / "assets" / "bad.svg").write_text(
+        '<svg xmlns="http://www.w3.org/2000/svg"><text font-family="Comic Sans MS, 某个没有的字体">甲</text>'
+        "<text style=\"font-family:'SimHei', sans-serif\">乙</text></svg>",
+        encoding="utf-8",
+    )
+    (root / "assets" / "good.svg").write_text(
+        '<svg xmlns="http://www.w3.org/2000/svg"><text font-family="SimSun, 宋体, serif">丙</text></svg>',
+        encoding="utf-8",
+    )
+    (root / "assets" / "paths.svg").write_text(
+        '<svg xmlns="http://www.w3.org/2000/svg"><path d="M0 0"/></svg>', encoding="utf-8"
+    )
+    (root / "assets" / "outlined.svg").write_text(
+        '<svg xmlns="http://www.w3.org/2000/svg"><g font-family="NobodyHasThis"><path d="M0 0"/></g></svg>',
+        encoding="utf-8",
+    )
+    (root / "body" / "01_overview.md").write_text(
+        "# 概述 {#sec:a}\n\n## 背景 {#sec:b}\n\n"
+        "![坏](../assets/bad.svg){#fig:a width=100mm}\n\n![好](../assets/good.svg){#fig:b width=100mm}\n\n"
+        "![路径](../assets/paths.svg){#fig:c width=100mm}\n\n![轮廓](../assets/outlined.svg){#fig:d width=100mm}\n",
+        encoding="utf-8",
+        newline="\n",
+    )
+    # 配一份清单，让输出里只有字体这一种诊断（init 自带的示例条目 fig-arch 指向不存在的图，一并覆盖）
+    (root / "assets.toml").write_text(
+        "schema_version = 1\n\n"
+        + "\n".join(
+            f'[[assets]]\nid = "fig-{n}"\npath = "assets/{n}.svg"\nlicense = "proprietary"\n'
+            for n in ("bad", "good", "paths", "outlined")
+        ),
+        encoding="utf-8",
+        newline="\n",
+    )
+    return root
+
+
+def test_svg_font_chain_is_parsed_whole():
+    from docxmgr.assets import svg_font_families
+
+    chains = svg_font_families(
+        b'<text font-family="A, B">x</text><text style="font-family:\'C\', sans-serif; fill:red">y</text>'
+    )
+    assert chains == [("A", "B"), ("C", "sans-serif")], chains  # 样式写法不在第一个引号处截断
+    assert svg_font_families(b'<svg><path d="M0 0"/></svg>') == []  # 没有文字
+    assert (
+        svg_font_families(b'<svg><g font-family="X"><path/></g></svg>') == []
+    )  # 声明了但没 <text>：已转轮廓
+
+
+def test_project_fonts_come_from_the_template_not_the_profile(tmp_path: Path):
+    """字体的事实来源是项目模板的 styles.xml；核心不硬编码任何字体（H6）。
+    不能对整份 XML 扫属性：w:lang 里也有 w:eastAsia="zh-CN"（语言代码，不是字体）。"""
+    from docxmgr.assets import project_fonts
+
+    _, proj = load(_svg_project(tmp_path))
+    fonts = project_fonts(proj)
+    assert fonts, "基准模板应登记了字体"
+    assert "宋体" in fonts and "zh-cn" not in fonts, sorted(fonts)
+    assert all(" " not in f or f in {"times new roman"} for f in fonts), sorted(
+        fonts
+    )  # 没有样式名混进来
+
+
+def test_svg_font_missing_only_when_whole_chain_is_unavailable(tmp_path: Path, capsys):
+    from helpers import _run
+
+    root = _svg_project(tmp_path)
+    assert _run(["-C", str(root), "lint"]) == 0  # warn 不影响退出码
+    out = capsys.readouterr().out
+    hits = [ln for ln in out.splitlines() if "ASSET/SVG-FONT-MISSING" in ln]
+    assert len(hits) == 1, out
+    assert "Comic Sans MS, 某个没有的字体" in hits[0] and "bad.svg" in hits[0], hits[0]
+    assert "SimHei" not in hits[0], "链里有通用族 sans-serif：查看端一定有字可用，不报"
+    for other in ("good.svg", "paths.svg", "outlined.svg"):
+        assert not any(other in ln for ln in hits), f"{other} 不该有字体诊断：{hits}"
+    assert "转为轮廓" in hits[0], hits[0]
