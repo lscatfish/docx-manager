@@ -5,6 +5,64 @@
 
 ---
 
+## 2026-12-20 22:35 — 阶段 3 收口：过关证据实测与"有位置"的彻底化；H5/H6 守住发布面；阶段 3 报告入库
+
+**提交**：`0e5e114`（lint 位置）→ `986b6f1`（项目覆盖来源）→ `7f16daa`（H5/H6 守门）→ `67c4775`（verify 位置 + 排序）→ `2d148c9`（**阶段 3 报告**）。**163 测试全绿（普通）+ 4 word 标记，ruff 干净。规则 155 / 105 active / 15 fixable。**
+
+### 起因：准备收口证据时发现过关标准自己没达标
+
+任务书里程碑 3 的过关标准是"**错误有位置**"。实测时故意注入三个错误，`XREF/LITERAL-REF` 那条**没有行号**（同批其它规则有 `:3`、`:5`）。我在 `_text_rules` 里留过一条注释"调用方拿不到块，此处用文档级位置"——是偷懒，调用方一直有块。系统审计全部 fixture：51 条诊断 2 条无行号。不是个例，是两处悄悄降级：
+
+| 降级处 | 影响 | 修法 |
+|---|---|---|
+| `_text_rules` 用文件级 `Location` | `XREF/LITERAL-REF`、`TEXT/QUOTE-STRAIGHT`、`TEXT/SPACE-ZH-EN`、`TEXT/PUNCT-FULLWIDTH`… | 接收所属块，位置到段落首行 |
+| `numbering` 第二遍用 `iter_inlines` 拍平后丢了块 | `XREF/UNRESOLVED`、`XREF/UNKNOWN-KIND`；且 `refs` 元组的行号**一直填的是占位 0** | model 新增 `iter_inlines_with_block()`，递归带最外层块的 `Src` |
+
+然后子代理实跑 `--format github` 又发现 `DOCX/TOC-FIELD` 显示 **`<no location>`**——再一查是**整个 `verify.py` 从不构造 `Location`**，21 条规则（DOCX 17 + PDF 4）的诊断全没有位置。我刚给 lint 立的"每条诊断都有行号"元测试**覆盖不到产物级**：盲区不在规则里，在元测试的范围假设里。
+
+### 三级各有各的坐标（ADR 006 的原意）
+
+`Location` 的 docstring 本来就写着"产物用 part+xpath；渲染用 page"，`__str__` 与 `format_github` 也都支持——只是 verify 没用。按设计补齐：
+
+| 级别 | 坐标 | 例 |
+|---|---|---|
+| source | `file:line` | `body/01_overview.md:3` |
+| docx | `part#xpath` | `docx:word/document.xml#/w:p[21]`、`docx:word/styles.xml#/w:style[@w:styleId="X"]`、TOC 域 `//w:instrText[contains(., "TOC")]` |
+| pdf | `page` | `pdf:page3` |
+
+实现要点：段落下标按 **body 子元素真实序号**数（`_body_index_map`），不能用 `enumerate(d.paragraphs)`——那与 `/w:body/w:p[N]` 对不上；文档级/关系级只给部件；PDF 的空白页/孤标题改为**每页一条**（一条诊断只能有一个位置，塞多页没法逐页定位）。
+
+### 排序：三级顺序曾经是反的
+
+补位置后实跑发现 `pdf:page1` 排在 `docx:…` **前面**。`Collector.sorted()` 把 `part` 与 `page` 当两个独立维度，PDF 级的 `part` 为空字符串排最前。改为先按级别 source → docx → pdf → 无位置，再按各自坐标。
+
+### 三条元测试守住
+
+- `test_every_lint_diagnostic_has_a_line_number`（全 fixture 扫描）
+- `test_every_verify_diagnostic_has_a_location`（**补上的盲区**；并断言 DOCX 级坐标是部件 + xpath，不是源稿的 file:line）
+- `test_diagnostics_sort_source_then_docx_then_pdf`
+
+### 其它
+
+- **项目覆盖的来源精确到行**（`986b6f1`）：三层都可解释——核心默认 `error`（TEAM）→ `profile:…:224`（off）→ `project:…document.toml:44`（warn）。只有文件里真有 `[overrides.rules."X/Y"]` 表头才找行号，与 profile 层同一守卫。
+- **H5/H6 由测试守住整个发布面**（`7f16daa`）：H6 扫描抓到 `rules_builtin.py` 一句规则描述"命中项目禁用词表（如'课题组'）"——规则本身是 `layer=project`，但文案把某个团队的用词偏好带进了通用包。改为只描述机制。同类：我自己写的回归测试 docstring 抄了旧实现的缺陷标题"3.3Simulink模型"。已有的 H5 测试只扫 fixtures，所以那句才能在 `src/` 里活下来。**范围按实测划定，不靠假设**：`uv build` 出的 wheel 只有 `docxmgr/`（98 条目，docs/examples/tests 都是 0 条），`docs/` 不进 wheel、允许提参考项目（`brief.md` 是用户原文、只读）。
+- **`error-codes.md` 是生成产物**，规则描述改了它没跟上——重生成。以后改规则登记要记得重生成。
+
+### 教训
+
+1. **元测试的范围假设本身就是盲区。** 给 lint 立"每条诊断都有行号"时，我没问"verify 的诊断呢"。
+2. **"调用方拿不到块"这类注释是技术债的气味**——多半只是没多传一个参数。
+3. **过关标准要拿真实的坏输入去测**，不能只跑金样。两样例一直 0 诊断，是故意的坏输入才暴露了没行号。
+4. **别用字符串偏移量做手术**（22:10 节已记）：这次改 `verify.py` 我一律先 `read` 确切文本再 `edit`，一次被拒也是原子拒绝、零副作用。
+
+### 进行中 / 下一步
+
+- `s3-verify-docs`（子代理）按最终行为定稿 `cli.md` + `README.md`：产物级诊断带位置、三级排序、`TERM-FORBIDDEN` 新文案、README 状态行与阶段 3 报告链接。
+- 它入库后：**打 tag `stage-3`**（故意等文档——否则 tag 出去的 `cli.md` 还把 verify 标成占位）。
+- 再进阶段 4（资源清单与 LFS）：`ASSET/*` 8 条 planned 的失败模拟、两项目互不污染。
+
+---
+
 ## 2026-12-20 22:10 — 阶段 3 收尾：历史回归金样、--fix 对齐、机械性 TEXT 规则；阶段 2 收口打 tag
 
 **提交**：`791e138`（fix 对齐 + 退出码分层）→ `284a476`（NO-BACKEND 位置、error-codes 重生成）→ `305f272`（历史回归）→ `cd13548`（**tag `stage-2`**）→ `c36a083`（TEXT 规则）。**157 测试全绿（普通）+ 4 word 标记，ruff 干净。规则 155 条：105 active / 50 planned，active 且 fixable 15 条。**
