@@ -5,6 +5,26 @@
 
 ---
 
+## 2026-12-21 05:15 — 阶段 6 进行中：试点迁移 + 库侧 5 个修复（用户三条新约束）
+
+**用户 04:10–04:26 插话，记成硬约束**：H14 **禁止降采样**（任何图不缩放/不重编码/不压缩；我曾提议按显示尺寸降到 ≤300 dpi 并做了实验，用户否决，实验脚本与产物全删，原稿未动）；版本占用问题作废——git 管理后历史按需合成、tag 标版本，工具不加去重/归档/外链逻辑（Q28 已自决）；H15 **库与 example 分开、库可独立迁移**。
+
+**库侧（提交到 main，`bc415e4` → `effe0bc`，测试 260 → 271 passed）**：
+- `ccb601b` H14 / `c692f90` Q28 / `1673cd3` Q28 自决 / `47ea2d6` H15 / `369142b` AGENTS §6 加 3 条。
+- `931d14b` **`path_base = "assets"`**（图片路径相对 `assets.root`）：试点暴露——图集中放一个目录、Markdown 里写相对它的路径这个最自然的约定以前做不到，`assets.root` 在路径解析里没人读。两个调用点仍共用 `src_to_path`。**可迁移性实证**（`tests/test_migratability.py`）：全新 venv 只装 wheel[svg]、不在仓库目录 → init/lint/build 全部 0；**wheel 只含 `docxmgr/`**（`tests/test_wheel_contents.py`，105 条目，没有 examples/private/docs/tests）。提示文本去仓库化（`uv sync --extra` → `docx-manager[svg]`；`templates/base.toml` → 清单 `template.spec`）。H6 守门测试抓到我在四个文件的注释里写了项目名——连注释都不行。
+- `0e28a91` **SVG 根元素带物理单位**（Inkscape 导出 `width="168mm"`）：resvg 报 "invalid size"，传 `width=` 也救不了——实测；先归一化成像素再转。`svg_intrinsic_px()`（px/mm/cm/in/pt → viewBox）；PNG 后备按固有像素 × `raster_min_dpi`（渲染层以前不读这个 profile 键）；缓存键加 dpi。**反向验证的坑**：PNG 后备按 sha 缓存在 `%TEMP%`，撤掉归一化后仍绿——清缓存才变红。
+- `effe0bc` **页眉**（用眼睛看试点 PDF 才发现：每页页眉都是 "toc"）。按 Word 链接语义：各节默认共享母版页眉页脚；有占位符且替换结果不同才断链，断链后深拷贝模板原始页眉（快照放 ctx，模块全局曾串项目）。`{{part}}` 不再退到部件 id；新增 **`{{chapter}}`** = 部件第一个一级标题文字。**不用 STYLEREF 域**：域代码里的样式名要和 Word 本地化名一致（中文 Word 是"标题 1"），三种写法实测全报错。
+
+**试点（`private/digitaltwin/`，独立 git 仓库 `9277423` 原样快照 → `a78fc4e` 迁移后；不入库不入包）**：
+- 迁移脚本 `tools/migrate_legacy.py`（lint 驱动，改了四轮）：85 标题去编号加 `{#sec:…}`、58 图题并入 alt、2 图组、34 表题从表上移到表下 `: 题注 {#tab:…}`、15 `![[…]]` 旧嵌入、40 公式去 `\tag`、178 处显示号 → `[@…]`（含节引用）、9 行 `**（1）振动筛**` → 四级标题。`tools/migrate_bib.py`：参考文献清单 6 条分字段（S4 在原清单里是"删除说明"而正文还引用——原稿真问题，报给作者）。
+- `assets.toml` 登记 86 张（path 相对项目根；ID = ASCII 名 + 路径哈希——按文件名生成会撞、中文文件名只剩 `_`）。清单挂 cover 缺（待补）、toc、5 章、bibliography。
+- **产物**：`build --keep-going --pdf --backend word` → 41.0 MB DOCX、80 张图（18 SVG 原生）、214 个 OMML 公式、168 个 REF 域、41 表 → **78 页 PDF**；`verify --levels docx,pdf --require pdf:word` **rc=0**。页眉依次 绪论 / 贝启者机空间模型的建立 / … / 参考文献。
+- **剩下 42 个 error 全是内容层、要人判断**（`docs/stage-6/` 差异报告要列）：`MD/INLINE-IMAGE` 30（表格里放截图：第 1 章第 79 行"软硬件平台"表第三列 10 张；第 2 章用 2×2 表格做图 2.14 的田字格布局——同一问题的两种形态，后者可机械转图组）、`XREF/UNRESOLVED` 10（`[@fig:2-5]`…目标图在表格里没成为 Figure）、`STRUCT/DUP-ID` 1（原稿两个表 4.3）、`BIB/UNKNOWN-KEY` 1（S4）。lint 另报 `TEXT/DASH` 6（`2012—2023` 范围号疑似误报，待查）、`TABLE-COLUMN-COUNT` 5、`MATH/TAG-NOT-ALLOWED` 5（多行 `$$` 块没转）、`SVG-FONT-MISSING` 7、`SVG-EXTERNAL` 5。
+
+**待办**：清单补 cover；`template build` / `verify --docx` 的相对路径按 cwd 解析（`-C` 不一致，记 open-questions）；比赛模板参数覆盖（`survey-template.md`）；表格做图组布局的机械转换；`docs/stage-6/README.md`；第二项目实跑转录。
+
+---
+
 ## 2026-12-21 03:40 — 阶段 5 完成（tag `stage-5`）
 
 `8286365` list / rollback + 换行保持 → `a5d93e2` 来源版本错误警示 → `563d0d7` 实证记录 → `dc0abf7` REVIEW/* 诊断、
