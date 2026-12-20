@@ -12,6 +12,7 @@ from ..exitcodes import CONFIG, DIAGNOSTICS, ENVIRONMENT, INTERNAL, OK, USAGE
 from ..project import load_project
 from ..render.backend import RenderBackendError
 from ..render.document import BuildResult, build_project
+from ..timing import format_stages, report
 
 
 def register(sub: argparse._SubParsersAction) -> None:
@@ -69,6 +70,9 @@ def run(ns: argparse.Namespace) -> int:
             "pdf": str(result.pdf_path) if result.pdf_path else None,
             "pages": result.pages,
             "unverified": result.unverified,
+            "timings_ms": report(
+                result.timings
+            ),  # 解析/素材/生成/写出 五段 + total（验收在 verify 命令）
         },
     )
     # 用户明确要了 PDF 却没出（无渲染后端）：要求的产物未交付，按 ADR 006 退出 1 而非 0
@@ -88,6 +92,8 @@ def run(ns: argparse.Namespace) -> int:
             )
             for u in result.unverified:
                 note(ns, f"未验证：{u}")
+        if getattr(ns, "debug", False):
+            note(ns, f"耗时：{format_stages(result.timings)}")
     # 有 error 时产物已写出但标明；按 ADR 006 退出 1
     return DIAGNOSTICS if failed else OK
 

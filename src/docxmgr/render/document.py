@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -17,6 +18,7 @@ from ..md.model import Document, Heading, iter_inlines
 from ..md.numbering import number_project
 from ..md.parser import parse_markdown
 from ..rules import get
+from ..timing import new_timings, report
 from .backend import RenderBackendError, docx_to_pdf
 from .blocks import RenderContext, _add_par, render_blocks
 from .citations import format_references_gbt7714
@@ -36,6 +38,7 @@ class BuildResult:
     )  # (level, label+title, bookmark, part_id)
     unresolved: list[str] = field(default_factory=list)
     unverified: list[str] = field(default_factory=list)
+    timings: dict[str, float] = field(default_factory=new_timings)  # 五段耗时（ms），见 timing.py
 
 
 def load_template_docx(path: Path) -> docx.document.Document:
@@ -70,6 +73,7 @@ def build_project(
 
     # ---- 1. 解析全部部件 + 编号 ----
     parsed: list[tuple[object, Document]] = []
+    _t_parse = time.perf_counter()
     for part in manifest.parts:
         if part.source is None:
             continue
@@ -87,6 +91,8 @@ def build_project(
         parsed.append((part, parse_markdown(src.read_text(encoding="utf-8"), file=part.source)))
     numbering = number_project(parsed, profile, collector)
     # 编号阶段产生的 XREF 诊断已入 collector
+    result.timings["parse"] = (time.perf_counter() - _t_parse) * 1000.0
+    _t_render = time.perf_counter()
 
     # ---- 2. 打开模板、清正文、建立上下文 ----
     document = load_template_docx(manifest.template_path)
@@ -175,6 +181,10 @@ def build_project(
             )
         result.parts_rendered += 1
 
+    # 生成段含素材（图片读取/SVG 转换嵌在各部件渲染里）：report() 会把素材从生成里扣掉
+    result.timings["render"] = (time.perf_counter() - _t_render) * 1000.0
+    result.timings["assets"] = float(ctx.timings.get("assets", 0.0))
+    _t_write = time.perf_counter()
     # ---- 5. 写出（先临时文件，成功后替换；不覆盖上次有效产物）----
     out_docx = Path(out_docx)
     out_docx.parent.mkdir(parents=True, exist_ok=True)
@@ -193,9 +203,13 @@ def build_project(
                 result.pages = pdf_page_count(Path(pdf))
             except Exception:
                 result.unverified.append("PDF 页数")
-            _write_build_record(out_docx, Path(pdf), result)
         except RenderBackendError as exc:
             result.unverified.append(f"PDF 渲染（{exc}）")
+    # write 段到"PDF 渲染完"为止。build.json 要记这个数，所以必须先结算再写记录——
+    # 以前顺序反了（记录写在 try 体内、计时在它之后），JSON 里的 write 永远是 0.0。
+    result.timings["write"] = (time.perf_counter() - _t_write) * 1000.0
+    if result.pdf_path:
+        _write_build_record(out_docx, Path(pdf), result)
     return result
 
 
@@ -222,6 +236,7 @@ def _write_build_record(docx: Path, pdf: Path, result: BuildResult) -> None:
             "pdf": str(pdf),
             "docx_sha256": hashlib.sha256(docx.read_bytes()).hexdigest(),
             "pdf_sha256": hashlib.sha256(pdf.read_bytes()).hexdigest(),
+            "timings_ms": report(result.timings),  # 解析/素材/生成/写出 五段 + total
         }
         tmp.write_text(json.dumps(rec, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
         tmp.replace(rec_path)

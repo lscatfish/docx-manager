@@ -47,6 +47,7 @@ from ..md.model import (
 from ..md.model import Table as MdTable
 from ..md.numbering import NumberingResult, xref_text
 from ..rules import get
+from ..timing import new_timings
 from .docx_writer import (
     add_bookmark,
     add_field,
@@ -90,6 +91,9 @@ class RenderContext:
     equations_rendered: int = 0
     cite_nodes: list[tuple[list[str], str, int]] = field(default_factory=list)  # (keys, file, line)
     current_src: object = None  # 正在渲染的块的 Src：让行内级诊断（如 MATH/NO-BACKEND）能报位置
+    timings: dict[str, float] = field(
+        default_factory=new_timings
+    )  # 素材处理耗时累加到这里（见 timing.py）；build_project 把它并进 result.timings
 
     def style(self, key: str, fallback: str = "Normal") -> str:
         name = self.styles.get(key)

@@ -15,6 +15,7 @@ from ..exitcodes import CONFIG, DIAGNOSTICS, OK
 from ..lint import run_lint
 from ..md.parser import parse_markdown
 from ..project import load_project
+from ..timing import format_stages, merge_timings, new_timings, report, timed
 
 LEVELS = ("source", "docx", "pdf")
 
@@ -88,6 +89,7 @@ def run(ns: argparse.Namespace) -> int:
     # 被当成本次产物验收，还按用户传的 --backend 标成 libreoffice（ADR 005：不得出现假的"已验"）。
     pdf_fresh: bool | None = None  # None = 没构建，不知道
     stale_layout = False  # 没构建时：PDF 仍是原份，但 DOCX 已重新生成（PDF 对应的是旧版面）
+    timings = new_timings()  # verify 段在这里累加；--build 时再并入 build 的四段
 
     # ---- 可选：先构建 ----
     docx_path = ns.docx or (ns.project_dir / "build" / f"{project.manifest.project_id}.docx")
@@ -108,6 +110,7 @@ def run(ns: argparse.Namespace) -> int:
         backend = result.backend
         pages = result.pages
         pdf_fresh = result.pdf_path is not None
+        timings = merge_timings(result.timings, timings)
         if result.pdf_path:
             pdf_path = result.pdf_path
         if ns.pdf and not pdf_fresh:
@@ -129,7 +132,8 @@ def run(ns: argparse.Namespace) -> int:
                     docs.append(
                         (part, parse_markdown(src.read_bytes().decode("utf-8"), file=part.source))
                     )
-        run_lint(project, c, parts=docs)
+        with timed(timings, "verify"):
+            run_lint(project, c, parts=docs)
     else:
         unverified.append("source 级（未要求）")
 
@@ -150,7 +154,8 @@ def run(ns: argparse.Namespace) -> int:
                                     ),
                                 )
                             )
-            verify_docx(docx_path, project, docs, c)
+            with timed(timings, "verify"):
+                verify_docx(docx_path, project, docs, c)
         else:
             unverified.append(f"docx 级（{docx_path.name} 不存在；加 --build）")
     else:
@@ -203,7 +208,8 @@ def run(ns: argparse.Namespace) -> int:
             # "pdf" 已经留在 ran 里——报告既写"已验证 pdf"又写"未验证：缺 pypdfium2"，
             # --require pdf 与 --strict 都被 "pdf" in ran 骗过（子代理实跑抓到）。
             try:
-                info = verify_pdf(pdf_path, project, c, backend=backend)
+                with timed(timings, "verify"):
+                    info = verify_pdf(pdf_path, project, c, backend=backend)
             except ImportError:
                 unverified.append("pdf 级（缺 pypdfium2：uv sync --extra pdf）")
             else:
@@ -243,6 +249,7 @@ def run(ns: argparse.Namespace) -> int:
         "pages": pages,
         "docx": str(docx_path) if docx_path.is_file() else None,
         "pdf": str(pdf_path) if pdf_path.is_file() else None,
+        "timings_ms": report(timings),  # 解析/素材/生成/写出/验收 五段 + total
     }
     emit(c, fmt=ns.format, command="verify", extra=extra)
     if ns.format == "text":
@@ -253,6 +260,8 @@ def run(ns: argparse.Namespace) -> int:
             f"已验证级别：{', '.join(ran) or '（无）'}"
             + (f"（后端 {backend}，{pages} 页）" if backend and "pdf" in ran else ""),
         )
+        if getattr(ns, "debug", False):
+            note(ns, f"耗时：{format_stages(timings)}")
         if unverified:
             note(ns, "未验证项：")
             for u in unverified:

@@ -15,14 +15,7 @@ from pathlib import Path
 
 import pytest
 
-from helpers import init_project
-
-
-def _run(args: list[str]) -> int:
-    """直接调 main：输出交给 pytest 的 capsys 捕获（测试里要断言报告文字）。"""
-    from docxmgr.cli import main
-
-    return main(args)
+from helpers import _run, init_project
 
 
 def _fake_pdf(path: Path) -> None:

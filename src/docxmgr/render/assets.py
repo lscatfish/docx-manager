@@ -11,6 +11,7 @@ from pathlib import Path
 from .. import rules_builtin  # noqa: F401
 from ..diagnostics import Diagnostic, Location
 from ..rules import get
+from ..timing import timed
 
 LFS_POINTER = re.compile(rb"^version https://git-lfs\.github\.com/spec/v1\s*$", re.M)
 UNSAFE_SVG = re.compile(rb"<script\b|\son[a-z]+\s*=|<foreignObject\b|javascript:|<!ENTITY", re.I)
@@ -77,7 +78,8 @@ def resolve_asset(ctx, f) -> tuple[Path | None, bytes | None]:
             )
         )
         return None, None
-    data = p.read_bytes()
+    with timed(getattr(ctx, "timings", None), "assets"):
+        data = p.read_bytes()
     if len(data) < 400 and LFS_POINTER.match(data):
         m = re.search(rb"oid sha256:([0-9a-f]{64})", data)
         oid = m.group(1).decode() if m else "?"
@@ -97,6 +99,12 @@ def resolve_asset(ctx, f) -> tuple[Path | None, bytes | None]:
 
 def image_payload(ctx, f, path: Path, data: bytes) -> Payload | None:
     """返回可插入的图片载荷；SVG 做安全体检并生成 PNG 后备。"""
+    # SVG→PNG 转换是素材段最贵的一步（resvg）；体检本身很便宜，一起计入即可
+    with timed(getattr(ctx, "timings", None), "assets"):
+        return _image_payload(ctx, f, path, data)
+
+
+def _image_payload(ctx, f, path: Path, data: bytes) -> Payload | None:
     if path.suffix.lower() == ".svg":
         if UNSAFE_SVG.search(data):
             ctx.collector.add(
