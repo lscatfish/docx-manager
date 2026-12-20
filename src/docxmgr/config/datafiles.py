@@ -23,7 +23,7 @@ ASSETS_SCHEMA = FileSchema(
                     "sha256": Str(),
                     "embed": Str(),  # native | png | auto（枚举在语义层校验，便于扩展）
                     "width_mm": Str(),  # 允许 "120" 或 "80%"
-                    "fallback": Str(),  # native SVG 的 PNG 后备路径
+    "fallback": Str(),  # native SVG 的 PNG 后备：填**另一个条目的 asset ID**（不是路径）
                     "license": Str(),  # SPDX | proprietary | unknown
                     "source": Str(),  # 来源类别/说明
                     "privacy": Str(),  # public | internal | private
