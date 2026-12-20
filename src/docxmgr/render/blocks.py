@@ -89,6 +89,7 @@ class RenderContext:
     cite_order: list[str] = field(default_factory=list)
     equations_rendered: int = 0
     cite_nodes: list[tuple[list[str], str, int]] = field(default_factory=list)  # (keys, file, line)
+    current_src: object = None  # 正在渲染的块的 Src：让行内级诊断（如 MATH/NO-BACKEND）能报位置
 
     def style(self, key: str, fallback: str = "Normal") -> str:
         name = self.styles.get(key)
@@ -144,6 +145,9 @@ def _add_par(
 
 
 def _render_one(ctx: RenderContext, b: Block, container):
+    src = getattr(b, "src", None)
+    if src is not None:
+        ctx.current_src = src  # 行内级诊断据此报文件:行
     if isinstance(b, Heading):
         return _heading(ctx, b, container)
     if isinstance(b, Para):
@@ -249,12 +253,17 @@ def _inlines(
             r.font.no_proof = True
         elif isinstance(n, Math):
             if ctx.math is None:
+                s = ctx.current_src
                 ctx.collector.add(
                     Diagnostic(
                         "MATH/NO-BACKEND",
                         get("MATH/NO-BACKEND").default,
                         "无公式后端，行内公式按原文输出",
-                        location=Location(),
+                        location=Location(
+                            file=getattr(s, "file", None), line=getattr(s, "line_start", None)
+                        )
+                        if s
+                        else Location(),
                     )
                 )
                 p.add_run(f"${n.latex}$")

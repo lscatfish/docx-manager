@@ -103,7 +103,8 @@ def build_project(
             Diagnostic(
                 "MATH/NO-BACKEND",
                 get("MATH/NO-BACKEND").default,
-                str(exc),
+                f"环境级：{exc}（下面每个公式各报一条带位置的诊断）",
+                location=Location(part="<environment>"),
                 suggestion="安装 Office 或设置 DOCXMGR_MML2OMML_XSL",
             )
         )

@@ -68,41 +68,42 @@
 | `CFG/TOML-SYNTAX` | TOML 语法 | error | error | TOOL | core |  | active | TOML 解析失败 |
 | `CFG/UNKNOWN-RENDERER` | 未知渲染器 | error | info | TOOL | core |  | active | roles.<role>.renderer 不是 markdown/cover/toc/bibliography |
 | `CFG/UNKNOWN-ROLE` | 未知角色 | error | error | TOOL | core |  | active | parts[].role 未在 profile.roles 或项目 roles 中定义 |
-| `DOCX/CAPTION-ADJACENCY` | 题注相邻 | error | info | TEMPLATE | profile |  | planned | 图题在下、表题在上且与图表相邻；同类/异类题注相邻时间距符合 profile |
-| `DOCX/EASTASIA-FONT` | eastAsia 字体 | warn | info | TOOL | core |  | planned | 用到的样式未显式设置 eastAsia 字体（Word 可能回退到错误字体） |
-| `DOCX/EMPTY-PARA-RUN` | 空段堆叠 | error | info | TOOL | core |  | planned | 连续空段 ≥2，或标题/题注/公式附近有空段垫行 |
-| `DOCX/EXTERNAL-LINK` | 外部关系 | error | info | TOOL | core |  | planned | 除 http(s) 超链接外存在外部关系 |
+| `DOCX/CAPTION-ADJACENCY` | 题注相邻 | error | info | TEMPLATE | profile |  | active | 图题在下、表题在上且与图表相邻；同类/异类题注相邻时间距符合 profile |
+| `DOCX/DIRECT-FORMAT` | 直接格式 | error | info | TOOL | core |  | active | 正文/标题/题注样式的 run 带直接字符格式（字号/粗斜/字体/下划线/颜色）；格式应一律经样式（ADR 004） |
+| `DOCX/EASTASIA-FONT` | eastAsia 字体 | warn | info | TOOL | core |  | active | 用到的样式未显式设置 eastAsia 字体（Word 可能回退到错误字体） |
+| `DOCX/EMPTY-PARA-RUN` | 空段堆叠 | error | info | TOOL | core |  | active | 连续空段 ≥2，或标题/题注/公式附近有空段垫行 |
+| `DOCX/EXTERNAL-LINK` | 外部关系 | error | info | TOOL | core |  | active | 除 http(s) 超链接外存在外部关系 |
 | `DOCX/FORMAT-DRIFT` | 格式漂移 | warn | info | TOOL | core |  | planned | 来稿段落有效格式（行距/段前后/缩进/字体）偏离基线；默认不采纳但可见。params: kind = style-changed | direct-format | table-format |
-| `DOCX/IMAGE-EMBEDDED` | 图片未真正嵌入 | error | info | TOOL | core |  | planned | 图片为外链（r:link）或 SVG 缺 asvg:svgBlip/后备 PNG |
-| `DOCX/OMML-COUNT` | 公式数量 | error | info | TOOL | core |  | planned | m:oMath 数量与源稿公式数量不一致 |
-| `DOCX/PAGE-FIELD` | 页码域 | warn | info | TOOL | core |  | planned | 页脚缺 PAGE 域 |
-| `DOCX/PAGE-SETUP` | 页面设置 | error | info | TEMPLATE | profile |  | planned | 纸张/页边距/装订线与模板规格不符 |
-| `DOCX/SECTION-NUMBERING` | 页码格式 | error | info | TEMPLATE | profile |  | planned | 节的页码格式/重启与角色设定不符 |
-| `DOCX/SOFT-RETURN` | 软回车垫行 | error | info | TOOL | core |  | planned | 正文段落内含 w:br 换行 |
+| `DOCX/IMAGE-EMBEDDED` | 图片未真正嵌入 | error | info | TOOL | core |  | active | 图片为外链（r:link）或 SVG 缺 asvg:svgBlip/后备 PNG |
+| `DOCX/OMML-COUNT` | 公式数量 | error | info | TOOL | core |  | active | m:oMath 数量与源稿公式数量不一致 |
+| `DOCX/PAGE-FIELD` | 页码域 | warn | info | TOOL | core |  | active | 页脚缺 PAGE 域 |
+| `DOCX/PAGE-SETUP` | 页面设置 | error | info | TEMPLATE | profile |  | active | 纸张/页边距/装订线与模板规格不符 |
+| `DOCX/SECTION-NUMBERING` | 页码格式 | error | info | TEMPLATE | profile |  | active | 节的页码格式/重启与角色设定不符 |
+| `DOCX/SOFT-RETURN` | 软回车垫行 | error | info | TOOL | core |  | active | 正文段落内含 w:br 换行 |
 | `DOCX/STYLE-MISSING` | 模板缺样式 | error | error | TOOL | core |  | active | profile [styles] 映射的样式在基准模板中不存在 |
 | `DOCX/STYLE-SWAPPED` | 样式被换 | warn | info | TOOL | core |  | planned | 来稿把段落换成另一样式（可能是结构意图，需人工确认） |
-| `DOCX/TABLE-BORDER` | 表格边框 | error | info | TEMPLATE | profile |  | planned | 边框线宽不符合 profile 三线表设定 |
-| `DOCX/TEXT-SUBSCRIPT` | 文本上下标 | error | info | TOOL | core |  | planned | 用 w:vertAlign 冒充上下标（应为 OMML） |
-| `DOCX/TOC-FIELD` | 目录域 | error | info | TOOL | core |  | planned | 目录域缺失或未刷新（仍为占位） |
-| `DOCX/TRACKED-CHANGES` | 残留修订/批注 | error | info | TOOL | core |  | planned | 交付产物含 w:ins/w:del/批注 |
-| `DOCX/UNMAPPED-STYLE` | 未映射的样式 | warn | info | TOOL | core |  | planned | 文档中使用了映射表之外的段落样式 |
+| `DOCX/TABLE-BORDER` | 表格边框 | error | info | TEMPLATE | profile |  | active | 边框线宽不符合 profile 三线表设定 |
+| `DOCX/TEXT-SUBSCRIPT` | 文本上下标 | error | info | TOOL | core |  | active | 用 w:vertAlign 冒充上下标（应为 OMML） |
+| `DOCX/TOC-FIELD` | 目录域 | error | info | TOOL | core |  | active | 目录域缺失或未刷新（仍为占位） |
+| `DOCX/TRACKED-CHANGES` | 残留修订/批注 | error | info | TOOL | core |  | active | 交付产物含 w:ins/w:del/批注 |
+| `DOCX/UNMAPPED-STYLE` | 未映射的样式 | warn | info | TOOL | core |  | active | 文档中使用了映射表之外的段落样式 |
 | `ENV/FONT-MISSING` | 字体缺失 | warn | info | TOOL | core |  | planned | 模板/期望字体在系统中不存在 |
 | `ENV/MATH-BACKEND-MISSING` | 公式后端缺失 | error | error | TOOL | core |  | planned | 既无 Office MML2OMML.XSL 也无 pandoc；无法生成原生公式 |
 | `ENV/RENDER-BACKEND-MISSING` | 渲染后端缺失 | warn | info | TOOL | core |  | planned | 要求的渲染后端（Word/LibreOffice）不可用；相关检查未执行 |
 | `MATH/CONVERT-RESIDUE` | 公式转换残留 | error | info | TOOL | core |  | active | OMML 文本含 \ $ _ ^ 或为空（LaTeX 未被完整转换） |
-| `MATH/EMPTY` | 空公式 | error | info | TOOL | core |  | planned | 公式内容为空 |
-| `MATH/ENV-FALLBACK` | 公式环境回退 | info | info | TOOL | core |  | planned | 某环境不被后端支持，已回退（对齐等可能丢失） |
+| `MATH/EMPTY` | 空公式 | error | info | TOOL | core |  | active | 公式内容为空 |
+| `MATH/ENV-FALLBACK` | 公式环境回退 | info | info | TOOL | core |  | active | 某环境不被后端支持，已回退（对齐等可能丢失） |
 | `MATH/NO-BACKEND` | 公式后端缺失（文档级） | error | error | TOOL | core |  | active | 无 Office MML2OMML.XSL；公式按原文输出。环境级对应规则为 ENV/MATH-BACKEND-MISSING |
 | `MATH/TAG-NOT-ALLOWED` | 公式内 \tag | error | info | TOOL | core | ✓ | active | 编号由工具按稳定 ID 生成，公式体内不要写 \tag{} |
 | `MATH/UNKNOWN-MACRO` | 未登记的公式宏 | error | info | TOOL | project |  | planned | 项目宏未在 [math.macros] 登记 |
-| `MD/BOM` | UTF-8 BOM | info | info | TOOL | core | ✓ | planned | 文件开头有 BOM |
-| `MD/CRLF` | CRLF 换行 | info | info | TOOL | core |  | planned | 文件使用 CRLF 换行（建议统一 LF 并用 .gitattributes 固定） |
-| `MD/EMPTY-HEADING` | 空标题 | error | info | TOOL | core |  | planned | 标题文字为空 |
-| `MD/FILE-NOT-IN-MANIFEST` | 未入清单的源文件 | warn | info | TOOL | core |  | planned | 项目里的 .md 没有被任何 [[parts]] 引用（写作要点/过程稿不应放在源码目录或应显式忽略） |
-| `MD/HEADING-NUMBER-HANDWRITTEN` | 标题手写编号 | error | info | TOOL | core | ✓ | planned | 标题文字以编号开头（如 # 3.1 总体设计）；显示号由工具自动生成 |
+| `MD/BOM` | UTF-8 BOM | info | info | TOOL | core | ✓ | active | 文件开头有 BOM |
+| `MD/CRLF` | CRLF 换行 | info | info | TOOL | core |  | active | 文件使用 CRLF 换行（建议统一 LF 并用 .gitattributes 固定） |
+| `MD/EMPTY-HEADING` | 空标题 | error | info | TOOL | core |  | active | 标题文字为空 |
+| `MD/FILE-NOT-IN-MANIFEST` | 未入清单的源文件 | warn | info | TOOL | core |  | active | 项目里的 .md 没有被任何 [[parts]] 引用（写作要点/过程稿不应放在源码目录或应显式忽略） |
+| `MD/HEADING-NUMBER-HANDWRITTEN` | 标题手写编号 | error | info | TOOL | core | ✓ | active | 标题文字以编号开头（如 # 3.1 总体设计）；显示号由工具自动生成 |
 | `MD/INDENTED-BLOCK` | 行首缩进 | warn | info | TOOL | core |  | active | 行首 ≥4 空格（可能是想写代码块） |
 | `MD/INLINE-IMAGE` | 行内图片 | error | info | TOOL | core |  | active | 图片必须独占一段（单图或图组），不能嵌在文字中间 |
-| `MD/LEGACY-EMBED` | 旧式双括号图片 | error | info | LEGACY | project | ✓ | active | ![[path]] 为旧拼法，应写 ![题注](path) |
+| `MD/LEGACY-EMBED` | 旧式双括号图片 | error | info | LEGACY | project |  | active | ![[path]] 为旧拼法，应写 ![题注](path) |
 | `MD/RAW-HTML` | 原始 HTML | error | info | TOOL | core |  | active | 除 <!-- 注释 --> 外的原始 HTML 不支持 |
 | `MD/SETEXT-HEADING` | Setext 标题 | error | info | TOOL | core |  | planned | 下划线式标题不支持，请用 ATX（#） |
 | `MD/TAB` | 制表符 | warn | info | TOOL | core | ✓ | active | 源稿中使用制表符（用空格） |
@@ -113,19 +114,19 @@
 | `MD/UNSUPPORTED-HARD-BREAK` | 硬回车 | error | info | TOOL | core | ✓ | active | 行尾两空格或反斜杠的硬换行不支持（不用软回车垫行） |
 | `MD/UNSUPPORTED-HR` | 水平线不支持 | error | info | TOOL | core |  | active | --- / *** 水平线不支持 |
 | `MD/UNSUPPORTED-INLINE` | 不支持的行内内容 | error | info | TOOL | core |  | active | 未知行内 token；原文保留供定位 |
-| `MD/UNSUPPORTED-REF-DEF` | 引用定义不支持 | error | info | TOOL | core |  | planned | [ref]: url 语法不支持 |
-| `MD/UNSUPPORTED-REF-IMAGE` | 引用式图片不支持 | error | info | TOOL | core |  | planned | ![…][ref] 语法不支持 |
+| `MD/UNSUPPORTED-REF-DEF` | 引用定义不支持 | error | info | TOOL | core |  | active | [ref]: url 语法不支持 |
+| `MD/UNSUPPORTED-REF-IMAGE` | 引用式图片不支持 | error | info | TOOL | core |  | active | ![…][ref] 语法不支持 |
 | `MD/UNSUPPORTED-STRIKE` | 删除线不支持 | error | info | TOOL | core |  | active | ~~ 语法不支持 |
-| `PDF/BLANK-PAGE` | 空白页 | error | info | TOOL | core |  | planned | 无文字且无图的页 |
+| `PDF/BLANK-PAGE` | 空白页 | error | info | TOOL | core |  | active | 无文字且无图的页 |
 | `PDF/CAPTION-SEPARATED` | 题注与图表分离 | error | info | TOOL | core |  | planned | 题注与对应图/表不在同页 |
 | `PDF/EQUATION-SPLIT` | 公式被分页拆开 | error | info | TOOL | core |  | planned | {'default': <Severity.WARN: 'warn'>} |
 | `PDF/FONT-NOT-EMBEDDED` | 字体未嵌入 | error | info | TOOL | core |  | planned | PDF 中存在未嵌入字体 |
-| `PDF/FONT-UNEXPECTED` | 字体回退 | error | info | TOOL | profile |  | planned | PDF 实际使用字体不在期望字体集合内（缺字体回退） |
-| `PDF/NOT-VERIFIED` | 未验证 | warn | info | TOOL | core |  | planned | PDF 级检查未执行（缺渲染后端或未要求）——诚实标注 |
-| `PDF/ORPHAN-HEADING` | 孤标题 | error | info | TOOL | core |  | planned | 标题在页末而其下正文在下一页 |
+| `PDF/FONT-UNEXPECTED` | 字体回退 | error | info | TOOL | profile |  | active | PDF 实际使用字体不在期望字体集合内（缺字体回退） |
+| `PDF/NOT-VERIFIED` | 未验证 | warn | info | TOOL | core |  | active | PDF 级检查未执行（缺渲染后端或未要求）——诚实标注 |
+| `PDF/ORPHAN-HEADING` | 孤标题 | error | info | TOOL | core |  | active | 标题在页末而其下正文在下一页 |
 | `PDF/OUT-OF-MARGIN` | 内容越界 | error | info | TOOL | core |  | planned | 文字/图越出版心 |
-| `PDF/PAGE-COUNT` | 页数 | info | info | TOOL | core |  | planned | 记录页数（不设固定页数硬指标） |
-| `PDF/TABLE-SPLIT` | 表格跨页 | warn | info | TOOL | core |  | planned | 跨页表格缺重复表头 |
+| `PDF/PAGE-COUNT` | 页数 | info | info | TOOL | core |  | active | 记录页数（不设固定页数硬指标） |
+| `PDF/TABLE-SPLIT` | 表格跨页 | warn | info | TOOL | core |  | active | 跨页表格缺重复表头 |
 | `REVIEW/ANCHOR-MISSING` | 锚点缺失 | error | info | TOOL | core |  | planned | 来稿件落在导出映射中找不到锚点 |
 | `REVIEW/ANCHOR-SHIFTED` | 锚点移位 | error | info | TOOL | core |  | planned | 锚点存在但底稿文本与 A 侧不一致 |
 | `REVIEW/BASELINE-MISMATCH` | 基线不符 | error | info | TOOL | core |  | planned | 来稿登记的基线 ID/哈希与实际底稿不一致 |
@@ -134,21 +135,27 @@
 | `REVIEW/FORMAT-ONLY-REVISION` | 纯格式修订 | error | info | TOOL | core |  | planned | 格式修订默认不采纳但可见 |
 | `REVIEW/UNPARSED-REVISION` | 无法解析的修订 | error | info | TOOL | core |  | planned | 移动、表格结构、公式、嵌入对象等修订标为待人工 |
 | `REVIEW/VERSION-UNKNOWN` | 版本未知 | error | info | TOOL | core |  | planned | 来稿对应的发出版本不在索引中 |
-| `STRUCT/CAPTION-DETACHED` | 题注与表格分离 | warn | info | TOOL | core |  | planned | 表格后的 ': 题注' 与表格之间有空行，将不被识别为题注 |
+| `STRUCT/CAPTION-DETACHED` | 题注与表格分离 | warn | info | TOOL | core |  | active | 表格后的 ': 题注' 与表格之间有空行，将不被识别为题注 |
 | `STRUCT/CONSECUTIVE-BLANK-LINES` | 连续空行 | info | info | TOOL | core | ✓ | planned | 连续 ≥3 个空行（不承担版式，应删除） |
 | `STRUCT/DUP-ID` | ID 重复 | error | error | TOOL | core |  | active | 章/节/图/表/公式 ID 全项目唯一 |
 | `STRUCT/EMPTY-PART` | 空部件 | warn | info | TOOL | core |  | planned | source 文件没有任何内容块 |
 | `STRUCT/EQ-WITHOUT-ID` | 公式缺少 ID | warn | info | TOOL | core |  | planned | 被引用的独立公式必须有 {#eq:id} |
-| `STRUCT/FIG-WITHOUT-CAPTION` | 图缺少题注 | error | info | TOOL | core |  | planned | 图片的 alt 文本（题注）为空 |
-| `STRUCT/HEADING-DEPTH` | 标题层级过深 | error | info | TOOL | profile |  | planned | 标题层级超过 profile heading.max_depth |
-| `STRUCT/HEADING-SKIP` | 标题层级跳跃 | error | info | TOOL | core |  | planned | 不允许从一级直接跳到三级 |
+| `STRUCT/FIG-BAD-WIDTH` | 图片宽度写法错误 | error | info | TOOL | core |  | active | width/height 只接受 数字+单位（mm/cm/px/%） |
+| `STRUCT/FIG-CAPTION-BOTH` | 单图双重题注 | error | info | TOOL | core |  | active | 单张图同时有 alt 题注和 `: 题注` 行 |
+| `STRUCT/FIG-GROUP-WITHOUT-CAPTION` | 图组无总题 | error | info | TOOL | core |  | active | 多张子图缺 `: 总题 {#fig:id}` |
+| `STRUCT/FIG-WITHOUT-CAPTION` | 图缺少题注 | error | info | TOOL | core |  | active | 图片的 alt 文本（题注）为空 |
+| `STRUCT/HEADING-DEPTH` | 标题层级过深 | error | info | TOOL | profile |  | active | 标题层级超过 profile heading.max_depth |
+| `STRUCT/HEADING-SKIP` | 标题层级跳跃 | error | info | TOOL | core |  | active | 不允许从一级直接跳到三级 |
+| `STRUCT/ID-MALFORMED` | ID 前缀不符 | error | info | TOOL | core |  | active | 标题/图/表/公式的 ID 应分别以 sec:/fig:/tab:/eq: 开头 |
+| `STRUCT/IMAGE-IN-TABLE` | 表格内放图 | error | info | TOOL | core |  | active | 单元格禁止放图片；图组用连续图片行 |
 | `STRUCT/LIST-DEPTH` | 列表嵌套过深 | error | info | TOOL | profile |  | planned | 列表嵌套层级超过 profile list.max_depth |
 | `STRUCT/PART-TITLE-MISMATCH` | 部件标题不符 | error | info | TOOL | core |  | planned | 文件 H1 与清单 title 不一致 |
-| `STRUCT/TABLE-COLUMN-COUNT` | 表格列数不一致 | error | info | TOOL | core |  | planned | 某行列数与表头不一致（解析器会静默截断多出的列） |
+| `STRUCT/TABLE-COLUMN-COUNT` | 表格列数不一致 | error | info | TOOL | core |  | active | 某行列数与表头不一致（解析器会静默截断多出的列） |
+| `STRUCT/TABLE-NO-HEADER` | 表格无表头 | error | info | TOOL | core |  | active | 管道表必须有表头行与分隔行 |
 | `TEXT/ABBREV-FIRST-USE` | 缩写首现未给全称 | warn | info | TEAM | project |  | planned | 已知缩写首次出现应在窗口内给出全称 |
 | `TEXT/CAPTION-SPACING` | 题注编号间距 | error | info | TEMPLATE | profile |  | planned | 题注编号与标题之间恰好一个空格，编号内部无空格 |
 | `TEXT/DASH` | 破折号 | error | info | TEAM | profile | ✓ | planned | 中文破折号为“——” |
-| `TEXT/DOUBLE-SPACE` | 连续空格 | warn | info | TOOL | core | ✓ | planned | 正文中出现连续空格 |
+| `TEXT/DOUBLE-SPACE` | 连续空格 | warn | info | TOOL | core | ✓ | active | 正文中出现连续空格 |
 | `TEXT/ELLIPSIS` | 省略号 | error | info | TEAM | profile | ✓ | planned | 中文省略号为“……” |
 | `TEXT/EMPTY-PHRASE` | 空洞修饰 | warn | info | TEAM | project |  | planned | “具有重要意义/效果良好/极大提升”等 |
 | `TEXT/HARD-WRAP` | 中文段落硬折行 | info | info | TOOL | core |  | planned | 一段一逻辑块，不要把全篇重折行（避免整页 diff） |
@@ -157,20 +164,20 @@
 | `TEXT/PARA-LENGTH` | 段落过长 | info | info | TEAM | project |  | planned | 段落字数超过阈值 |
 | `TEXT/PERSON` | 人称 | warn | info | TEAM | project |  | planned | 命中项目人称词表 |
 | `TEXT/PLACEHOLDER-NUMBER` | 占位编号 | error | info | TOOL | core |  | planned | “图 2-X”“表 2-Y”等占位编号不应出现在成稿 |
-| `TEXT/PLACEHOLDER-TEXT` | 占位/待补文字 | error | info | TEAM | project |  | planned | “待写/缺口/素材见某文件/待重新截图”等工作标记不应进入正文 |
-| `TEXT/PUNCT-FULLWIDTH` | 半角标点 | error | info | TEAM | profile | ✓ | planned | 中文语境下逗号/句号/分号/冒号应为全角（文献条目、代码、公式、URL 豁免） |
-| `TEXT/QUOTE-STRAIGHT` | 直引号 | error | info | TEAM | profile | ✓ | planned | 中文语境应使用弯引号“”‘’ |
+| `TEXT/PLACEHOLDER-TEXT` | 占位/待补文字 | error | info | TEAM | project |  | active | “待写/缺口/素材见某文件/待重新截图”等工作标记不应进入正文 |
+| `TEXT/PUNCT-FULLWIDTH` | 半角标点 | error | info | TEAM | profile | ✓ | active | 中文语境下逗号/句号/分号/冒号应为全角（文献条目、代码、公式、URL 豁免） |
+| `TEXT/QUOTE-STRAIGHT` | 直引号 | error | info | TEAM | profile | ✓ | active | 中文语境应使用弯引号“”‘’ |
 | `TEXT/RANGE-TILDE` | 数值范围连接号 | error | info | TEAM | profile | ✓ | planned | 量值范围用“～” |
 | `TEXT/REVIEW-ONLY` | 审阅意见（不判错） | info | info | TEAM | project |  | planned | 每句有依据/数字标来源/先整机再局部/先述趋势再解释——仅产审阅意见 |
 | `TEXT/SPACE-UNIT` | 数值与单位间距 | error | info | TEAM | profile | ✓ | planned | 数值与字母单位之间恰好一个空格；%° 前不留空 |
-| `TEXT/SPACE-ZH-EN` | 中英文间空格 | error | info | TEAM | profile | ✓ | planned | 中文与数字/英文之间不加空格 |
+| `TEXT/SPACE-ZH-EN` | 中英文间空格 | error | info | TEAM | profile | ✓ | active | 中文与数字/英文之间不加空格 |
 | `TEXT/TERM-CONSISTENT` | 术语不统一 | error | info | TEAM | project |  | planned | 同义异名应统一为首选术语 |
 | `TEXT/TERM-FORBIDDEN` | 禁用词 | error | info | TEAM | project |  | planned | 命中项目禁用词表（如“课题组”） |
 | `TEXT/TRAILING-SPACE` | 行尾空格 | warn | info | TOOL | core | ✓ | active | 行尾有多余空格 |
 | `TEXT/VAGUE-WORDS` | 模糊词 | warn | info | TEAM | project |  | planned | “可能/大概/或许/估计”等需复核 |
 | `XREF/BROKEN-LINK` | 链接目标不存在 | error | info | TOOL | core |  | planned | 相对链接指向的文件不存在 |
 | `XREF/LINK-SCHEME` | 不支持的链接协议 | error | info | TOOL | core |  | planned | 仅允许 http/https/mailto 与相对路径 |
-| `XREF/LITERAL-REF` | 手写显示号 | warn | info | TOOL | profile |  | planned | 正文中的 图3.1/表 2-3/式(3) 是手写显示号，重排后不会同步；建议改用 [@fig:id] |
+| `XREF/LITERAL-REF` | 手写显示号 | warn | info | TOOL | profile |  | active | 正文中的 图3.1/表 2-3/式(3) 是手写显示号，重排后不会同步；建议改用 [@fig:id] |
 | `XREF/UNKNOWN-KIND` | 未知引用种类 | error | info | TOOL | core |  | active | [@foo:id] 的前缀不是 profile 登记的 kind |
 | `XREF/UNKNOWN-SUB` | 子项不存在 | error | info | TOOL | core |  | planned | [@fig:id@x] 引用的子标不存在 |
 | `XREF/UNREFERENCED-FLOAT` | 未被引用的图表公式 | info | info | TOOL | profile |  | planned | 图/表/公式从未被正文引用 |
