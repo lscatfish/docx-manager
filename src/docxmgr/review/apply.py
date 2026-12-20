@@ -22,6 +22,21 @@ import sys
 from datetime import UTC, datetime
 from pathlib import Path
 
+
+def read_source(f: Path) -> tuple[str, str]:
+    """读源文件：``newline=""`` 保留原始换行，返回 (文本, 换行风格 "\r\n" 或 "\n")。"""
+    raw = f.read_bytes()
+    text = raw.decode("utf-8").replace("\r\n", "\n")
+    eol = "\r\n" if b"\r\n" in raw else "\n"
+    return text, eol
+
+
+def write_source(f: Path, text: str, eol: str) -> None:
+    """写回源文件：按原换行风格（text 里统一是 \n）。"""
+    data = text.replace("\n", eol).encode("utf-8") if eol != "\n" else text.encode("utf-8")
+    f.write_bytes(data)
+
+
 VERDICT_ZH = {
     "candidate": "候选",
     "conflict": "冲突",
@@ -70,10 +85,11 @@ def apply_items(project, compare: dict, approved: list[int]) -> dict:
     backup_dir = run_dir / "backup"
     new_texts: dict[str, str] = {}
     old_texts: dict[str, str] = {}
+    eols: dict[str, str] = {}
     diff_parts: list[str] = []
     for rel, patches in by_file.items():
         f = root / rel
-        old = f.read_text(encoding="utf-8")
+        old, eol = read_source(f)
         lines = old.split("\n")
         # 从后往前改，行号不漂
         for n, p in sorted(patches, key=lambda x: -(x[1].get("line") or 0)):
@@ -100,7 +116,7 @@ def apply_items(project, compare: dict, approved: list[int]) -> dict:
                     lines.insert(i + 1, text)
         new = "\n".join(lines)
         if new != old:
-            old_texts[rel], new_texts[rel] = old, new
+            old_texts[rel], new_texts[rel], eols[rel] = old, new, eol
             diff_parts.extend(
                 difflib.unified_diff(
                     old.split("\n"), new.split("\n"), f"a/{rel}", f"b/{rel}", lineterm="", n=1
@@ -122,13 +138,13 @@ def apply_items(project, compare: dict, approved: list[int]) -> dict:
         dst.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(root / rel, dst)
     for rel, new in new_texts.items():
-        (root / rel).write_text(new, encoding="utf-8", newline="\n")
+        write_source(root / rel, new, eols[rel])
     lint = _lint(root)
     build = _build(root)
     ok = lint["errors"] == 0 and build["exit"] == 0
     if not ok:
         for rel, old in old_texts.items():  # 回滚
-            (root / rel).write_text(old, encoding="utf-8", newline="\n")
+            write_source(root / rel, old, eols[rel])
     record = {
         "schema_version": 1,
         "applied_at": datetime.now(UTC).isoformat(timespec="seconds"),

@@ -8,8 +8,6 @@ import re
 import sys
 from pathlib import Path
 
-import pytest
-
 sys.path.insert(0, str(Path(__file__).parent))
 from helpers import _run, init_project
 
@@ -78,17 +76,6 @@ def test_export_without_build_refuses(tmp_path: Path, capsys):
     out = capsys.readouterr()
     assert "build" in (out.out + out.err)
     assert not (root / "review").exists()
-
-
-@pytest.mark.parametrize("sub", ["list"])  # apply 已实现（见 test_review_threeway.py）
-def test_unimplemented_review_subcommands_say_so(tmp_path: Path, capsys, sub):
-    """s5-archive / s5-threeway 还没做：子命令存在但明说未实现，不假装成功。"""
-    root = init_project(tmp_path, title="审阅4")
-    capsys.readouterr()
-    code = _run(["-C", str(root), "review", sub])
-    out = capsys.readouterr()
-    assert code == 2, (sub, out.out, out.err)
-    assert "未实现" in (out.err + out.out), (sub, out.err, out.out)
 
 
 def _incoming(root: Path, tmp: Path, name: str = "来稿.docx", **kw) -> Path:

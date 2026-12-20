@@ -15,6 +15,7 @@ import sys
 from datetime import UTC, datetime
 from pathlib import Path
 
+from ..commands import note
 from ..diagnostics import Collector, emit
 from ..exitcodes import CONFIG, DIAGNOSTICS, OK, USAGE
 from ..project import load_project
@@ -55,8 +56,13 @@ def register(sub: argparse._SubParsersAction) -> None:
         help="批准 compare 核对表里第 N 条（只有候选能被批准）",
     )
     ap.set_defaults(handler=run, needs_project=True, review_sub="apply")
-    s = sp.add_parser("list", help="（阶段 5 后续叶子实现）list")
-    s.set_defaults(handler=run, needs_project=True, review_sub="list")
+    lp = sp.add_parser(
+        "list", help="索引：基线（旧底稿）/ 来稿（原件）/ 应用记录（过程稿）——只列不删"
+    )
+    lp.set_defaults(handler=run, needs_project=True, review_sub="list")
+    rp = sp.add_parser("rollback", help="用某次应用记录的备份还原源文件（回滚前也会备份当前状态）")
+    rp.add_argument("applied_id", help="review list 里应用记录的 ID（review/applied/ 下的目录名）")
+    rp.set_defaults(handler=run, needs_project=True, review_sub="rollback")
     p.set_defaults(handler=run, needs_project=True, review_sub=None)
 
 
@@ -407,6 +413,196 @@ def _apply_cmd(ns: argparse.Namespace, c: Collector, project) -> int:
     return OK
 
 
+def _list_cmd(ns: argparse.Namespace, c: Collector, project) -> int:
+    """索引三类记录：基线 / 来稿 / 应用。只读，不删任何东西。"""
+    root: Path = project.root
+    rev = root / "review"
+    baselines = []
+    for d in sorted(rev.glob("bl-*")):
+        f = d / "baseline.json"
+        if not f.is_file():
+            continue
+        try:
+            b = json.loads(f.read_text(encoding="utf-8"))
+        except ValueError:
+            continue
+        baselines.append(
+            {
+                "baseline_id": b.get("baseline_id"),
+                "exported_at": b.get("exported_at"),
+                "status": "current" if _source_matches(root, b) else "stale",
+                "source_commit": (b.get("source") or {}).get("commit"),
+                "docx_sha256": (b.get("docx") or {}).get("sha256"),
+                "pages": (b.get("docx") or {}).get("pages"),
+                "incoming": 0,
+            }
+        )
+    incoming = []
+    for d in sorted(rev.glob("inbox/in-*")):
+        f = d / "incoming.json"
+        if not f.is_file():
+            continue
+        try:
+            r = json.loads(f.read_text(encoding="utf-8"))
+        except ValueError:
+            continue
+        incoming.append(
+            {
+                "incoming_id": r.get("incoming_id"),
+                "imported_at": r.get("imported_at"),
+                "original_name": r.get("original_name"),
+                "status": r.get("status"),
+                "baseline_id": r.get("baseline_id"),
+                "summary": r.get("summary"),
+            }
+        )
+    for b in baselines:
+        b["incoming"] = sum(1 for i in incoming if i["baseline_id"] == b["baseline_id"])
+    applied = []
+    for d in sorted((rev / "applied").glob("*")) if (rev / "applied").is_dir() else []:
+        f = d / "applied.json"
+        if not f.is_file():
+            continue
+        try:
+            r = json.loads(f.read_text(encoding="utf-8"))
+        except ValueError:
+            continue
+        rolls = [
+            p.name
+            for p in d.parent.iterdir()
+            if (p / "rollback.json").is_file()
+            and json.loads((p / "rollback.json").read_text(encoding="utf-8")).get("rolled_back")
+            == d.name
+        ]
+        applied.append(
+            {
+                "applied_id": d.name,
+                "applied_at": r.get("applied_at"),
+                "incoming_id": r.get("incoming_id"),
+                "approved": r.get("approved"),
+                "applied": r.get("applied"),
+                "rolled_back": r.get("rolled_back", False),
+                "rolled_back_by": rolls,
+                "changed_files": r.get("changed_files"),
+            }
+        )
+    listing = {"baselines": baselines, "incoming": incoming, "applied": applied}
+    emit(c, fmt=ns.format, command="review", extra={"review_list": listing})
+    if ns.format == "text":
+        print(f"基线（旧底稿）{len(baselines)} 个：")
+        for b in baselines:
+            commit = f"  commit {b['source_commit'][:12]}" if b["source_commit"] else ""
+            print(
+                f"  {b['baseline_id']}  {b['exported_at']}{commit}  {b['status']}  来稿 {b['incoming']} 份"
+            )
+        print(f"来稿（原件）{len(incoming)} 份：")
+        for i in incoming:
+            print(
+                f"  {i['incoming_id']}  {i['imported_at']}  {i['status']}  ← {i['original_name']}  {_summary_zh(i['summary'])}"
+            )
+        print(f"应用记录（过程稿）{len(applied)} 条：")
+        for a in applied:
+            tag = "  已回滚" if a["rolled_back"] else ("  已被回滚" if a["rolled_back_by"] else "")
+            print(
+                f"  {a['applied_id']}  {a['applied_at']}  批准 {a['approved']}  改动 {a['changed_files'] or '无'}{tag}"
+            )
+        if not baselines and not incoming and not applied:
+            print("  （还没有任何记录：review export 登记基线，review import 归档来稿）")
+    return OK
+
+
+def _source_matches(root: Path, baseline: dict) -> bool:
+    """基线登记的源稿（每 .md/.toml 的 sha256）是否仍是当前的。
+
+    不能用产物 docx 的 sha：document.xml 里嵌了日期，同一份源稿两次 build 的 sha 都不同（实测）。
+    """
+    import hashlib
+
+    files = (baseline.get("source") or {}).get("files") or []
+    if not files:
+        return False
+    for meta in files:
+        f = root / meta["path"]
+        if not f.is_file() or hashlib.sha256(f.read_bytes()).hexdigest() != meta["sha256"]:
+            return False
+    return True
+
+
+def _summary_zh(summary: dict | None) -> str:
+    return "，".join(f"{KIND_ZH.get(k, k)} {v}" for k, v in (summary or {}).items()) or "无改动"
+
+
+def _rollback_cmd(ns: argparse.Namespace, c: Collector, project) -> int:
+    """用应用记录里的备份还原源文件。回滚前先把当前状态备份（回滚本身也可回滚）。不删记录。"""
+    root: Path = project.root
+    run_dir = root / "review" / "applied" / ns.applied_id
+    rec_path = run_dir / "applied.json"
+    if not rec_path.is_file():
+        print(f"错误：没有这份应用记录：{ns.applied_id}（review list 可看已有的）", file=sys.stderr)
+        return CONFIG
+    rec = json.loads(rec_path.read_text(encoding="utf-8"))
+    backup = run_dir / "backup"
+    files = (
+        sorted(p.relative_to(backup).as_posix() for p in backup.rglob("*") if p.is_file())
+        if backup.is_dir()
+        else []
+    )
+    if rec.get("rolled_back") or not files:
+        note(
+            ns,
+            f"{ns.applied_id} 没有可还原的内容（{'当时已回滚' if rec.get('rolled_back') else '没有备份'}），什么都没做。",
+        )
+        return OK
+    changed = []
+    for rel in files:
+        if (root / rel).read_bytes() != (backup / rel).read_bytes():
+            changed.append(rel)
+    if not changed:
+        note(ns, f"{ns.applied_id}：源文件已经与应用前一致，什么都没做。")
+        return OK
+    from datetime import UTC, datetime
+
+    stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
+    rb_dir = root / "review" / "applied" / f"{stamp}-rollback-{ns.applied_id}"
+    for rel in changed:  # 先备份当前状态
+        dst = rb_dir / "backup" / rel
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(root / rel, dst)
+    for rel in changed:  # 再还原
+        shutil.copyfile(backup / rel, root / rel)
+        # 还原后重跑 build：产物要和源稿一致（否则 build/ 里留着应用后的 docx，基线状态也不对）。
+        # 用 apply.py 里同一个 _build（子进程调 CLI；共用一份，不各写一份）。
+        from ..review.apply import _build
+
+        build_rc = _build(root)["exit"]
+    (rb_dir / "rollback.json").write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "rolled_back": ns.applied_id,
+                "rolled_back_at": datetime.now(UTC).isoformat(timespec="seconds"),
+                "restored": changed,
+                "backup_of_current": str(rb_dir.relative_to(root) / "backup"),
+            },
+            ensure_ascii=False,
+            indent=2,
+        )
+        + "\n",
+        encoding="utf-8",
+        newline="\n",
+    )
+    emit(
+        c,
+        fmt=ns.format,
+        command="review",
+        extra={"rollback": {"rolled_back": ns.applied_id, "restored": changed}},
+    )
+    print(
+        f"已回滚 {ns.applied_id}：还原 {', '.join(changed)}；已重跑 build（退出 {build_rc}）；当前状态备份在 {(rb_dir / 'backup').relative_to(root).as_posix()}"
+    )
+    return OK
+
+
 def _all_section_bookmarks(root: Path) -> set[str]:
     out: set[str] = set()
     for f in (root / "review").glob("bl-*/baseline.json"):
@@ -602,7 +798,7 @@ def run(ns: argparse.Namespace) -> int:
             file=sys.stderr,
         )
         return USAGE
-    if cmd not in ("export", "import", "compare", "apply"):
+    if cmd not in ("export", "import", "compare", "apply", "list", "rollback"):
         print(f"docxmgr review {cmd}：未实现（阶段 5 后续叶子）", file=sys.stderr)
         return USAGE
     c = Collector()
@@ -618,4 +814,8 @@ def run(ns: argparse.Namespace) -> int:
         return _import(ns, c, project)
     if cmd == "compare":
         return _compare_cmd(ns, c, project)
-    return _apply_cmd(ns, c, project)
+    if cmd == "apply":
+        return _apply_cmd(ns, c, project)
+    if cmd == "list":
+        return _list_cmd(ns, c, project)
+    return _rollback_cmd(ns, c, project)

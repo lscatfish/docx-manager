@@ -6,6 +6,8 @@
 
 from __future__ import annotations
 
+import contextlib
+import io
 import json
 import sys
 from pathlib import Path
@@ -286,6 +288,16 @@ def _cmp(root: Path, draft: Path, tmp_path: Path) -> dict:
     return json.loads((tmp_path / "cmp.json").read_text(encoding="utf-8"))
 
 
+def _run_json(args: list[str]) -> dict:
+    import contextlib
+    import io
+
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        assert _run(args) == 0, buf.getvalue()
+    return json.loads(buf.getvalue())
+
+
 def _md(root: Path) -> str:
     return (root / "body" / "01_overview.md").read_text(encoding="utf-8")
 
@@ -429,3 +441,156 @@ def test_apply_rolls_back_when_build_fails(tmp_path: Path):
     runs = list((root / "review" / "applied").iterdir())
     rec = json.loads((runs[0] / "applied.json").read_text(encoding="utf-8"))
     assert rec["rolled_back"] is True and rec["applied"] == [] and rec["lint"]["errors"] >= 1
+
+
+# ---------------------------------------------------------------------------
+# review list / rollback：索引区分、可回滚、不删旧版
+# ---------------------------------------------------------------------------
+
+
+def test_list_shows_baselines_incoming_and_applied(tmp_path: Path, capsys):
+    """索引区分旧底稿（基线）/ 原件（来稿）/ 过程稿（应用记录）；不删任何东西。"""
+    root = _project(tmp_path / "p")
+    draft = _draft(
+        root,
+        tmp_path,
+        "b.docx",
+        original_text="本装置采用",
+        suffix="完成计算，结果稳定。",
+        delete_text="旧算法",
+        replace_with="新算法",
+        insert_text="",
+        comment_text="",
+    )
+    cmp_ = _cmp(root, draft, tmp_path)
+    (cand,) = [x for x in cmp_["items"] if x["verdict"] == "candidate"]
+    n = cmp_["items"].index(cand) + 1
+    capsys.readouterr()
+    # 应用之前：基线与当前 build 的产物一致 → current
+    assert _run(["--format", "json", "-C", str(root), "review", "list"]) == 0
+    d0 = json.loads(capsys.readouterr().out)
+    assert d0["review_list"]["baselines"][0]["status"] == "current"
+    assert _run(["-C", str(root), "review", "apply", _iid(draft), "--approve", str(n)]) == 0
+    capsys.readouterr()
+    # 应用之后源稿变了 → 基线过时 → stale（旧底稿不再是当前源稿）。判据是源稿 sha，不是产物 sha：
+    # 产物 docx 嵌了日期，同一份源稿两次 build 的 sha 都不同。
+    assert _run(["--format", "json", "-C", str(root), "review", "list"]) == 0
+    d = json.loads(capsys.readouterr().out)
+    extra = (
+        d.get("review_list")
+        or d.get("list")
+        or {
+            k: v
+            for k, v in d.items()
+            if k not in ("diagnostics", "summary", "command", "schema_version")
+        }
+    )
+    assert len(extra["baselines"]) == 1 and extra["baselines"][0]["baseline_id"].startswith("bl-")
+    assert extra["baselines"][0]["status"] == "stale"  # apply 后产物已变
+    assert len(extra["incoming"]) == 1 and extra["incoming"][0]["incoming_id"] == _iid(draft)
+    assert extra["incoming"][0]["status"] == "anchored"
+    assert len(extra["applied"]) == 1 and extra["applied"][0]["applied"] == [n]
+    # 文本格式：三类都列，带"基线 / 来稿 / 应用"字样
+    assert _run(["-C", str(root), "review", "list"]) == 0
+    out = capsys.readouterr().out
+    assert "基线" in out and "来稿" in out and "应用" in out
+
+
+def test_rollback_restores_source_and_keeps_its_own_backup(tmp_path: Path):
+    """回滚 = 用应用记录里的备份还原源文件；回滚前先把当前状态备份（回滚也可回滚）；不删记录。"""
+    root = _project(tmp_path / "p")
+    draft = _draft(
+        root,
+        tmp_path,
+        "b.docx",
+        original_text="本装置采用",
+        suffix="完成计算，结果稳定。",
+        delete_text="旧算法",
+        replace_with="新算法",
+        insert_text="",
+        comment_text="",
+    )
+    cmp_ = _cmp(root, draft, tmp_path)
+    (cand,) = [x for x in cmp_["items"] if x["verdict"] == "candidate"]
+    n = cmp_["items"].index(cand) + 1
+    before = _md(root)
+    assert _run(["-C", str(root), "review", "apply", _iid(draft), "--approve", str(n)]) == 0
+    applied_dir = next((root / "review" / "applied").iterdir())
+    applied_id = applied_dir.name
+    assert "新算法" in _md(root)
+    assert _run(["-C", str(root), "review", "rollback", applied_id]) == 0
+    assert _md(root) == before, "回滚后源文件应与应用前一致"
+    # 回滚后自动重跑 build：产物与还原后的源稿一致，基线又是 current
+    d = _run_json(["--format", "json", "-C", str(root), "review", "list"])
+    assert d["review_list"]["baselines"][0]["status"] == "current"
+    # 应用记录还在（不删），且回滚留了自己的备份与记录
+    assert applied_dir.is_dir() and (applied_dir / "applied.json").is_file()
+    rolls = [p for p in (root / "review" / "applied").iterdir() if p.name != applied_id]
+    assert (
+        len(rolls) == 1
+        and (rolls[0] / "backup" / "body" / "01_overview.md").read_text(encoding="utf-8") != before
+    )
+    rec = json.loads((rolls[0] / "rollback.json").read_text(encoding="utf-8"))
+    assert rec["rolled_back"] == applied_id
+    # 再回滚一次同一记录：源文件已是应用前的样子，明确说"无可还原"且不新建备份
+    assert _run(["-C", str(root), "review", "rollback", applied_id]) == 0
+    assert len([p for p in (root / "review" / "applied").iterdir() if p.name != applied_id]) == 1
+
+
+def test_baseline_status_depends_on_source_not_artifact(tmp_path: Path):
+    """基线 current / stale 比**源稿** sha，不比产物：产物 docx 嵌了日期，同一份源稿两次 build 的 sha 可能不同
+    （实测相隔 >1s 就不同）。按产物比会让基线在重新 build 后莫名变 stale。
+    不依赖时间：重新 build 后仍是 current；改一个源文件 → stale；改回来 → current。"""
+    root = _project(tmp_path / "p")
+    with contextlib.redirect_stdout(io.StringIO()):
+        assert _run(["-C", str(root), "build"]) == 0  # 重新 build：产物 sha 可能已变
+    d = _run_json(["--format", "json", "-C", str(root), "review", "list"])
+    assert d["review_list"]["baselines"][0]["status"] == "current", (
+        "源稿没变，重新 build 后基线仍是 current"
+    )
+    md = root / "body" / "01_overview.md"
+    orig = md.read_bytes()
+    md.write_bytes(orig + "\n多了一行。\n".encode())
+    d = _run_json(["--format", "json", "-C", str(root), "review", "list"])
+    assert d["review_list"]["baselines"][0]["status"] == "stale"
+    md.write_bytes(orig)
+    d = _run_json(["--format", "json", "-C", str(root), "review", "list"])
+    assert d["review_list"]["baselines"][0]["status"] == "current"
+
+
+def test_apply_preserves_line_endings(tmp_path: Path):
+    """apply 改源稿时保持原有换行：LF 的仍是 LF，CRLF 的仍是 CRLF。
+    Windows 上 read_text()/write_text() 一来一回会把 LF 变 CRLF（实测）——apply 若这样改源稿，
+    用户的 git diff 会满屏换行变化。"""
+    for eol in (b"\n", b"\r\n"):
+        root = _project(tmp_path / ("lf" if eol == b"\n" else "crlf"))
+        draft = _draft(
+            root,
+            tmp_path,
+            f"b-{eol!r}.docx",
+            original_text="本装置采用",
+            suffix="完成计算，结果稳定。",
+            delete_text="旧算法",
+            replace_with="新算法",
+            insert_text="",
+            comment_text="",
+        )
+        cmp_ = _cmp(root, draft, tmp_path)
+        (cand,) = [x for x in cmp_["items"] if x["verdict"] == "candidate"]
+        n = cmp_["items"].index(cand) + 1
+        md = root / "body" / "01_overview.md"
+        md.write_bytes(
+            md.read_bytes().replace(b"\r\n", b"\n").replace(b"\n", eol)
+        )  # 统一成目标换行
+        # 基线登记的 sha 会因换行变化而对不上：重新 export，让基线与源稿一致
+        assert _run(["-C", str(root), "review", "export"]) == 0
+        cmp_ = _cmp(root, draft, tmp_path)
+        (cand,) = [x for x in cmp_["items"] if x["verdict"] == "candidate"]
+        n = cmp_["items"].index(cand) + 1
+        assert _run(["-C", str(root), "review", "apply", _iid(draft), "--approve", str(n)]) == 0
+        after = md.read_bytes()
+        assert b"\xe6\x96\xb0\xe7\xae\x97\xe6\xb3\x95" in after  # "新算法" 已写入
+        assert (b"\r\n" in after) == (eol == b"\r\n"), f"换行风格被改了：期望 {eol!r}"
+        # 没有多余的另一种换行混进来
+        lf_only = after.count(b"\n") - after.count(b"\r\n")
+        assert (lf_only == 0) if eol == b"\r\n" else (b"\r\n" not in after)
