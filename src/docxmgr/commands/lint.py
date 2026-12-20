@@ -126,10 +126,52 @@ FIXES: list[tuple[str, re.Pattern[str], str]] = [
     # 中英文之间不留空格（团队惯例）：只动"汉字 拉丁字母"，不碰数字/单位（与 lint 的掩码一致）
     ("TEXT/SPACE-ZH-EN", re.compile(r"([\u4e00-\u9fff]) +(?=[A-Za-z])"), r"\1"),
     ("TEXT/SPACE-ZH-EN", re.compile(r"(?<=[A-Za-z]) +(?=[\u4e00-\u9fff])"), ""),
+    # 机械性标点/范围（阶段 0 E15）：全部确定性
+    ("TEXT/DASH", re.compile(r"(?<!—)—(?!—)"), "——"),
+    ("TEXT/ELLIPSIS", re.compile(r"(?<!\.)\.{3}(?!\.)"), "……"),
+    (
+        "TEXT/RANGE-TILDE",
+        re.compile(
+            r"(\d[\d,.]*)\s?[-–]\s?(?=\d[\d,.]*\s?(?:mm|cm|m|kg|g|N|kN|V|mV|A|mA|W|kW|s|ms|min|h|Hz|kHz|MHz|GHz|°C|℃|K|Pa|kPa|MPa|bar|rad|%)(?![\w-]))"
+        ),
+        r"\1～",
+    ),
 ]
 # BOM 与 TAB 不是正则替换，_fix_text 单独处理（见 _BOM / _TAB）
 _BOM = "\ufeff"
 _TAB = re.compile(r"\t")
+
+
+def _profile_fixes(profile_data: dict) -> list[tuple[str, re.Pattern[str], str]]:
+    """随 profile [text] 变化的确定性修订。不能写死在 FIXES 里（H6：核心不认识具体项目的单位惯例）。"""
+    t = profile_data.get("text", {})
+    out: list[tuple[str, re.Pattern[str], str]] = []
+    for u in t.get("no_space_after_number", ["%", "°", "‰"]):
+        u = re.escape(u)
+        out.append(("TEXT/SPACE-UNIT", re.compile(rf"(\d) +(?={u}(?![A-Za-z]))"), r"\1"))
+    for u in t.get("space_after_number", []):
+        u = re.escape(u)
+        out.append(("TEXT/SPACE-UNIT", re.compile(rf"(\d) +(?={u}(?![A-Za-z]))"), r"\1 "))
+        out.append(("TEXT/SPACE-UNIT", re.compile(rf"(\d)(?={u}(?![A-Za-z]))"), r"\1 "))
+    for u in t.get("units", []):
+        if u in t.get("no_space_after_number", []) or u in t.get("space_after_number", []):
+            continue
+        ue = re.escape(u)
+        out.append(
+            (
+                "TEXT/SPACE-UNIT",
+                re.compile(rf"(?<![A-Za-z])(?<![A-Za-z]-)(\d) +(?={ue}(?![A-Za-z]))"),
+                r"\1 ",
+            )
+        )
+        out.append(
+            (
+                "TEXT/SPACE-UNIT",
+                re.compile(rf"(?<![A-Za-z])(?<![A-Za-z]-)(\d)(?={ue}(?![A-Za-z]))"),
+                r"\1 ",
+            )
+        )
+    return out
 
 
 def _apply_fixes(project, dry_run: bool, *, show_diff: bool = True) -> int:
@@ -169,6 +211,8 @@ def _fix_text(text: str, project, path: Path) -> str:
         if getattr(project.rules[rid].level, "value", project.rules[rid].level) not in ("off",)
         and _is_fixable(rid)
     }
+    # 随 profile 变化的单位间距修订（不能写死在 FIXES：H6）
+    all_fixes = [*FIXES, *_profile_fixes(project.profile.data)]
     lines = text.split("\n")
     out: list[str] = []
     in_fence = False
@@ -230,7 +274,10 @@ def _fix_text(text: str, project, path: Path) -> str:
         # 行内公式 $…$ 与单行注释 <!-- … --> 也进保护区（\tag 只在 $$ 块里才改；注释永远不改）
         s2 = re.sub(r"(?<!\\)\$(?!\$)[^$\n]+?\$", _protect, s2)
         s2 = re.sub(r"<!--.*?-->", _protect, s2)
-        for rid, pat, repl in FIXES:
+        # 属性块 {#fig:id width=600px}：是语法不是正文，里面的 600px / 100mm 绝不能当"数值+单位"改
+        # （改成 "600 px" 解析器会读成无单位的 600 → 默认 mm，图会撑到两页宽；且 lint 根本没报它，违反 H8）
+        s2 = re.sub(r"\{[^}\n]*\}", _protect, s2)
+        for rid, pat, repl in all_fixes:
             if rid in active:
                 s2 = re.sub(pat, repl, s2)
         for i, p in enumerate(protected):

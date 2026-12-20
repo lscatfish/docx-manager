@@ -106,6 +106,7 @@ def test_invalid_fixture_hits_only_its_rule_or_known_neighbors():
             "MD/UNSUPPORTED-REF-DEF",
             "MD/UNSUPPORTED-REF-IMAGE",
             "XREF/LITERAL-REF",
+            "TEXT/HARD-WRAP",
             "STRUCT/FIG-WITHOUT-CAPTION",
             "MD/EMPTY-HEADING",
             "MD/HEADING-NUMBER-HANDWRITTEN",
@@ -173,3 +174,62 @@ def test_lint_heading_skip_and_depth():
     hit = _lint("# A {#sec:a}\n\n### 直接三级 {#sec:c}\n\n##### 五级 {#sec:e}\n")
     assert "STRUCT/HEADING-SKIP" in hit
     assert "STRUCT/HEADING-DEPTH" in hit
+
+
+# ---------------- 机械性 TEXT 规则（阶段 0 E15 来源）----------------
+
+
+def test_text_mechanics_hit_each_rule():
+    src = (
+        "# 概述 {#sec:a}\n\n"
+        "温度为25 ℃，湿度45 %。他说—好—的…然后。。。。\n\n"
+        "范围120-130 mm，数量123456个。\n\n"
+        "![图题](_x.png){#fig:a}\n"
+    )
+    hit = _lint(src)
+    for rid in (
+        "TEXT/SPACE-UNIT",
+        "TEXT/DASH",
+        "TEXT/ELLIPSIS",
+        "TEXT/RANGE-TILDE",
+        "TEXT/NUMBER-GROUPING",
+    ):
+        assert rid in hit, f"{rid} 未命中：{hit}"
+
+
+def test_text_mechanics_no_false_positives():
+    """已合规写法不报；型号 FC-3K 不是数值+单位。"""
+    src = (
+        "# 概述 {#sec:a}\n\n"
+        "温度25 ℃，湿度45%，转速120 ms，型号FC-3K与FC-3kV，年份2026年，共12,345个，范围120～130 mm。\n\n"
+        "破折号——这样——用，省略号……。\n"
+    )
+    hit = _lint(src)
+    noisy = [r for r in hit if r.startswith("TEXT/") and r not in ("TEXT/PLACEHOLDER-TEXT",)]
+    assert not noisy, f"误报：{noisy}"
+
+
+def test_text_space_unit_respects_profile_space_after(tmp_path):
+    """zh profile（阶段 0 规则 11）：数字与 ℃ / °C 之间留一个空格——25 °C 不报、25°C 报；与 % 相反。"""
+    src = "# 概述 {#sec:a}\n\n温度25 °C正常，25°C不对，25 ℃正常，25℃不对。\n"
+    hit = _lint(src)
+    assert "TEXT/SPACE-UNIT" in hit
+
+
+def test_lint_reports_and_fixes_agree_on_range_and_long_number():
+    """子代理实测：RANGE-TILDE 漏报但 --fix 照改（报与修不一致）；LONG_NUMBER 紧贴汉字时漏报。
+    根因是后顾断言用了 \\w——Python 的 \\w 匹配汉字，把"范围120-130""共12345个"拒掉了。"""
+    src = "# 概述 {#sec:a}\n\n测量范围为120-130 mm，共12345个采样点。\n"
+    hit = _lint(src)
+    assert "TEXT/RANGE-TILDE" in hit, hit
+    assert "TEXT/NUMBER-GROUPING" in hit, hit
+
+
+def test_hard_wrap_reported_once_per_paragraph():
+    """段落级判定不能按文本节点重复上报（硬折行段落天然有 ≥2 个文本节点）。"""
+    src = "# 概述 {#sec:a}\n\n第一行文字继续写到\n第二行还有第三行。\n\n下一段。\n"
+    proj = _Project(_profile())
+    c = Collector()
+    run_lint(proj, c, parts=[(_Part(), parse_markdown(src, file="t.md"))])
+    n = sum(1 for d in c.items if d.rule_id == "TEXT/HARD-WRAP")
+    assert n == 1, [d.format_text() for d in c.items if d.rule_id == "TEXT/HARD-WRAP"]

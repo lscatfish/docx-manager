@@ -783,6 +783,15 @@ ACTIVE_NOW = {
     "PDF/ORPHAN-HEADING",
     "PDF/PAGE-COUNT",
     "PDF/TABLE-SPLIT",
+    # 阶段 3 机械性 TEXT 规则（来源：阶段 0 E15 旧实现 clean_spaces()）
+    "TEXT/CAPTION-SPACING",
+    "TEXT/DASH",
+    "TEXT/ELLIPSIS",
+    "TEXT/HARD-WRAP",
+    "TEXT/NUMBER-GROUPING",
+    "TEXT/PARA-LENGTH",
+    "TEXT/RANGE-TILDE",
+    "TEXT/SPACE-UNIT",
 }
 for _rid in ACTIVE_NOW:
     STATUS[_rid] = "active"

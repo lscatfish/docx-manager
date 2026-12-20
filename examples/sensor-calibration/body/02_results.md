@@ -2,7 +2,7 @@
 
 ## Sensitivity and linearity {#sec:sensitivity}
 
-Sensitivities and linearity errors are summarised in [@tab:results]. All three axes meet the 0.5 % FS linearity requirement.
+Sensitivities and linearity errors are summarised in [@tab:results]. All three axes meet the 0.5% FS linearity requirement.
 
 | Axis | Sensitivity/(mV/N) | Linearity error/% FS | Hysteresis/% FS |
 |:---:|---:|---:|---:|
@@ -13,7 +13,7 @@ Sensitivities and linearity errors are summarised in [@tab:results]. All three a
 
 ## Residuals {#sec:residuals}
 
-Residuals per axis after fitting are shown in [@fig:residuals]. The largest residual occurs on $F_z$ at 40 % of rated load.
+Residuals per axis after fitting are shown in [@fig:residuals]. The largest residual occurs on $F_z$ at 40% of rated load.
 
 ![Residuals per axis](../assets/residuals.png){#fig:residuals width=120mm}
 

@@ -428,11 +428,22 @@ def test_lint_fix_strips_tag_in_display_math_only(tmp_path: Path):
 
 def test_every_fixable_rule_has_a_fix_implementation():
     """H8 一致性：规则标 fixable，--fix 就必须真会修；否则 rules list 对用户撒谎。"""
+    import importlib.resources
+    import tomllib
+
     from docxmgr import rules_builtin
-    from docxmgr.commands.lint import FIXES
+    from docxmgr.commands.lint import FIXES, _profile_fixes
     from docxmgr.rules import REGISTRY
 
     implemented = {f[0] for f in FIXES} | {"MD/BOM", "MD/TAB"}  # 后两条在 _fix_text 里特判
+    # 随 profile 变化的修订：对两套内置 profile 都算上（SPACE-UNIT 依赖 [text] 的单位分组）
+    for name in ("zh-technical-report", "en-technical-report"):
+        data = tomllib.loads(
+            importlib.resources.files("docxmgr.data.profiles")
+            .joinpath(f"{name}.toml")
+            .read_text(encoding="utf-8")
+        )
+        implemented |= {f[0] for f in _profile_fixes(data)}
     fixable = {r for r in REGISTRY if REGISTRY[r].fixable and rules_builtin.STATUS[r] == "active"}
     assert fixable <= implemented, f"标 fixable 但 --fix 未实现：{sorted(fixable - implemented)}"
 
@@ -490,3 +501,36 @@ def test_malformed_assets_and_references_exit_3_not_5(tmp_path: Path):
         "schema_version = 1\n[[references]]\nbad = 1\n", encoding="utf-8"
     )
     assert _run(["-C", str(tmp_path), "lint"]) == 3
+
+
+def test_lint_fix_never_rewrites_attribute_blocks(tmp_path: Path):
+    """子代理实测：--fix 曾把 {#fig:id width=600px} 改成 "600 px"，解析器读成无单位的 600 → 默认 mm，
+    图撑到两页宽；而 lint 根本没报它（违反 H8"只修报告过的"）。"""
+    init_project(tmp_path, title="报告")
+    f = tmp_path / "body" / "01_overview.md"
+    f.write_text(
+        "# 概述 {#sec:a}\n\n![图](../assets/sample.svg){#fig:a width=600px}\n\n![二](../assets/sample.svg){#fig:b width=100mm}\n",
+        encoding="utf-8",
+    )
+    before = f.read_text(encoding="utf-8")
+    assert _run(["-C", str(tmp_path), "lint", "--fix"]) == 0
+    after = f.read_text(encoding="utf-8")
+    assert "width=600px" in after and "width=100mm" in after, "属性块被 --fix 改写"
+    assert "600 px" not in after
+    assert before == after, "无诊断时 --fix 不应改任何东西"
+
+
+def test_lint_space_unit_follows_profile_for_celsius(tmp_path: Path):
+    """zh profile：数字与 ℃ / °C 之间**留**一个空格（阶段 0 规则 11）；% ° 前不留。--fix 方向必须一致。"""
+    init_project(tmp_path, title="报告")
+    f = tmp_path / "body" / "01_overview.md"
+    f.write_text(
+        "# 概述 {#sec:a}\n\n温度25°C不对，25 ℃对；湿度45 %不对，45%对。\n", encoding="utf-8"
+    )
+    assert _run(["-C", str(tmp_path), "lint", "--fix"]) == 0
+    after = f.read_text(encoding="utf-8")
+    assert "25 °C不对" in after and "25 ℃对" in after, after
+    # 修完之后两种写法都合规：不留空格的 % 全部保持无空格，原来写错的 "45 %" 已被改成 "45%"
+    assert "45 %" not in after and after.count("45%") == 2, after
+    assert "25°C" not in after, after
+    assert _run(["-C", str(tmp_path), "lint"]) == 0

@@ -197,6 +197,7 @@ def parse_markdown(text: str, *, file: str) -> Document:
     lf = text.count("\n") - crlf
     doc.newline = "crlf" if crlf and not lf else "mixed" if crlf and lf else "lf"
     lines = text.replace("\r\n", "\n").split("\n")
+    doc.lines = lines
     _lex_scan(lines, doc)
 
     tokens = md.parse(text.replace("\r\n", "\n"))

@@ -26,6 +26,7 @@ from .md.model import (
     RawBlock,
     Table,
     Text,
+    plain_text,
 )
 from .md.numbering import number_project
 from .md.parser import parse_markdown
@@ -292,15 +293,196 @@ PUNCT_HALF = re.compile(r"[\u4e00-\u9fff][,;:!?](?=[\s\u4e00-\u9fff]|$)")
 DOUBLE_SPACE = re.compile(r"[^\s] {2,}\S")
 PLACEHOLDER = re.compile(r"待写|待补|TODO|TBD|XXX|\[?\d+-[Xx]\]?|(?:图|表)\s?\d+-[Xx]")
 
+# ---- 机械性 TEXT 规则（来源：阶段 0 E15 旧实现 clean_spaces() 的 17 条主规则；见 docs/stage-0/survey-build.md §6）----
+# 全部"只报告"；--fix 只做确定性子集（见 commands/lint.py FIXES）。
+DASH_SINGLE = re.compile(r"(?<!—)—(?!—)")  # 中文破折号应为"——"
+ELLIPSIS_DOTS = re.compile(r"(?<!\.)\.{3}(?!\.)|。{2,}")  # 中文省略号应为"……"
+RANGE_HYPHEN = re.compile(
+    r"(?<![A-Za-z0-9.,/-])\d[\d,.]*\s?[-–]\s?\d[\d,.]*\s?(?:mm|cm|m|kg|g|N|kN|V|mV|A|mA|W|kW|s|ms|min|h|Hz|kHz|MHz|GHz|°C|℃|K|Pa|kPa|MPa|bar|rad|%)(?![A-Za-z0-9-])"
+)  # 后顾只排 ASCII 字母数字：Python 的 \w 含汉字，会把紧贴汉字的"范围120-130"拒掉
+CAPTION_NUM_GAP = re.compile(r"^(?:图|表|附图|附表)\s?\d+(?:\.\d+)*[A-Za-z]?\s*\S")
+# 同理不用 \w：紧贴汉字的"共12345个"要能报（子代理实测漏报）
+LONG_NUMBER = re.compile(r"(?<![A-Za-z0-9_.,/#-])\d{5,}(?![A-Za-z0-9_.,/#-])")
+NUMBER_UNIT = re.compile(
+    r"(?<![A-Za-z])(?<![A-Za-z]-)(\d+(?:\.\d+)?)(\s*)([A-Za-z°℃%μµ]+)"
+)  # 数值 + 空隙 + 单位。整数要整体匹配（\d+）：若只配最后一位，前一位必是数字，后顾断言会永远失败。
+# 前面是 ASCII 字母时不算（标识符 x1y）；前面是"字母-连字符"时不算（型号 FC-3K、FC-3kV）。
+# 裸连字符允许（负数 -25 ℃），小数点允许（0.5 %）。
+HARD_WRAP = re.compile(r"[^\n]\n[^\n]")  # 段落源跨多行且行尾不是列表/表格标记
+
+
+def _text_mechanics(ctx: LintContext, doc: Document, b: Block, n: Text) -> None:
+    """机械性文字规范：每条都是"看到什么就报什么"，不改写。位置精确到段落首行。"""
+    t = n.text
+    if not t.strip():
+        return
+    loc = Location(file=doc.path, line=getattr(getattr(b, "src", None), "line_start", None))
+    text_cfg = ctx.profile_data.get("text", {})
+    units = set(text_cfg.get("units", []))
+
+    def hit(rid: str, m: re.Match, msg: str, *, expected=None, suggestion=None):
+        if lvl := ctx.active(rid):
+            ctx.collector.add(
+                Diagnostic(
+                    rid,
+                    lvl,
+                    f"{msg}：{m.group(0)!r}",
+                    expected=expected,
+                    suggestion=suggestion,
+                    location=loc,
+                    context=t[max(0, m.start() - 10) : m.end() + 10],
+                )
+            )
+
+    if m := DASH_SINGLE.search(t):
+        hit("TEXT/DASH", m, "中文破折号应为两个", expected="——", suggestion="把单个 — 改为 ——")
+    if m := ELLIPSIS_DOTS.search(t):
+        hit(
+            "TEXT/ELLIPSIS",
+            m,
+            "中文省略号应为'……'",
+            expected="……",
+            suggestion="把 ... 或 。。。 改为 ……",
+        )
+    if (m := CAPTION_NUM_GAP.search(t)) and (
+        isinstance(b, (Figure, FigureGroup))
+        or (isinstance(b, Table) and b.caption and n in list(b.caption))
+    ):
+        # 只查题注段（图/表题注文本），不查正文里"图3.1"（那是 LITERAL-REF）
+        body = m.group(0)
+        num = re.match(r"^(?:图|表|附图|附表)\s?\d+(?:\.\d+)*[A-Za-z]?", body).group(0)
+        rest = body[len(num) :]
+        if rest.startswith("  ") or not rest.startswith(" ") or re.search(r"\s", num):
+            hit(
+                "TEXT/CAPTION-SPACING",
+                m,
+                "题注编号与标题之间应恰好一个空格",
+                expected=f"{num} 标题",
+            )
+    if m := RANGE_HYPHEN.search(t):
+        hit(
+            "TEXT/RANGE-TILDE",
+            m,
+            "量值范围应用'～'",
+            expected="120～130",
+            suggestion="把 - 或 – 改为 ～",
+        )
+    for m in LONG_NUMBER.finditer(t):
+        s = m.group(0)
+        # 排除：年份(1900-2100 四位)、标准号/版本号/文件名/引用键里的数字、小数部分
+        before = t[max(0, m.start() - 2) : m.start()]
+        after = t[m.end() : m.end() + 1]
+        if re.search(r"[A-Za-z_./\\#-]$", before) or after in (".", "/", "-", "_", "X", "x"):
+            continue
+        if len(s) == 4 and 1900 <= int(s) <= 2100:
+            continue
+        min_digits = int(text_cfg.get("grouping_min_digits", 5))
+        if len(s) >= min_digits and "," not in s:
+            hit(
+                "TEXT/NUMBER-GROUPING",
+                m,
+                f"≥{min_digits} 位整数应用英文逗号每三位分组",
+                expected=f"{int(s):,}",
+            )
+    no_space = set(
+        text_cfg.get("no_space_after_number", ["%", "°", "‰"])
+    )  # ℃ 不在此列：数字与 ℃ 之间留一个空格（阶段 0 规则 11）
+    space_after = set(text_cfg.get("space_after_number", []))
+    for m in NUMBER_UNIT.finditer(t):
+        num, gap, unit = m.group(1), m.group(2), m.group(3)
+        if unit in no_space:
+            # % ° ℃ 前不留空格：只报"有空格"的（10% 是对的，10 % 才报）
+            if gap:
+                hit("TEXT/SPACE-UNIT", m, f"数值与 {unit} 之间不留空格", expected=f"{num}{unit}")
+        elif unit in space_after:
+            # profile 明确要求留空格的单位（zh 的 °C）：25°C 报，25 °C 不报
+            if not gap:
+                hit(
+                    "TEXT/SPACE-UNIT",
+                    m,
+                    f"数值与单位 {unit} 之间应有一个空格",
+                    expected=f"{num} {unit}",
+                )
+            elif len(gap) > 1:
+                hit(
+                    "TEXT/SPACE-UNIT",
+                    m,
+                    f"数值与单位 {unit} 之间恰好一个空格（多了）",
+                    expected=f"{num} {unit}",
+                )
+        elif unit in units:
+            # 一般字母单位前恰好一个空格：120ms 报，120 ms 不报
+            if not gap:
+                hit(
+                    "TEXT/SPACE-UNIT",
+                    m,
+                    f"数值与单位 {unit} 之间应有一个空格",
+                    expected=f"{num} {unit}",
+                )
+            elif len(gap) > 1:
+                hit(
+                    "TEXT/SPACE-UNIT",
+                    m,
+                    f"数值与单位 {unit} 之间恰好一个空格（多了）",
+                    expected=f"{num} {unit}",
+                )
+
+
+def _para_level_text(ctx: LintContext, doc: Document, b: Block) -> None:
+    """段落级判定（PARA-LENGTH、HARD-WRAP）：每段只判一次。
+
+    不能放在按文本节点调用的 _text_mechanics 里：硬折行的段落天然有 ≥2 个文本节点，会重复上报
+    （子代理实测同一处报了两条一模一样的 HARD-WRAP）。
+    """
+    if not isinstance(b, Para) or not getattr(b, "src", None):
+        return
+    loc = Location(file=doc.path, line=b.src.line_start)
+    text = plain_text(b.children)
+    if lvl := ctx.active("TEXT/PARA-LENGTH"):
+        max_chars = int(ctx.profile_data.get("text", {}).get("max_para_chars", 400))
+        if len(text) > max_chars:
+            ctx.collector.add(
+                Diagnostic(
+                    "TEXT/PARA-LENGTH",
+                    lvl,
+                    f"段落 {len(text)} 字，超过 {max_chars}",
+                    location=loc,
+                )
+            )
+    if (
+        (lvl := ctx.active("TEXT/HARD-WRAP"))
+        and (b.src.line_end - b.src.line_start) >= 1
+        and doc.lines
+    ):
+        wrapped = [
+            ln
+            for ln in doc.lines[b.src.line_start - 1 : b.src.line_end]
+            if ln.strip() and not ln.rstrip().endswith(("  ", "\\"))
+        ]
+        if len(wrapped) >= 2 and any(
+            not ln.lstrip().startswith(("-", "*", "1.", ">", "|")) for ln in wrapped
+        ):
+            ctx.collector.add(
+                Diagnostic(
+                    "TEXT/HARD-WRAP",
+                    lvl,
+                    f"段落跨 {len(wrapped)} 行硬折行（一段一逻辑块，利于 diff）",
+                    location=loc,
+                    suggestion="合并成一行；或按语义拆成多段",
+                )
+            )
+
 
 def _inline_rules(ctx: LintContext, doc: Document) -> None:
     # 同一文档已由词法报了 MD/UNSUPPORTED-REF-IMAGE（![a][b]）时，不再对同一片段重复报 MD/INLINE-IMAGE
     lex_rids = {rid for rid, *_ in doc.lex}
     for b in doc.blocks:
+        _para_level_text(ctx, doc, b)
         nodes = _inlines_of(b)
         for n in nodes:
             if isinstance(n, Text):
                 _text_rules(ctx, doc, n)
+                _text_mechanics(ctx, doc, b, n)
             elif isinstance(n, Raw):
                 rid = {
                     "html_inline": "MD/RAW-HTML",

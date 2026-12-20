@@ -210,6 +210,9 @@ class Document:
     # 文件级事实
     newline: str = "lf"  # "lf" | "crlf" | "mixed"
     bom: bool = False
+    lines: list[str] = field(
+        default_factory=list
+    )  # 归一化后的源行（LF），供行级规则（HARD-WRAP 等）取上下文
 
 
 def walk_blocks(doc: Document):
