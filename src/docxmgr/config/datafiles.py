@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
 from ..diagnostics import Collector
-from .schema import ID_SLUG, FileSchema, ListOf, Str, Table
+from .schema import ID_SLUG, FileSchema, Int, ListOf, Str, Table, Union
 from .toml_io import issue_diagnostics, load_toml, read_text
 
 ASSETS_SCHEMA = FileSchema(
@@ -68,9 +69,9 @@ REFERENCES_SCHEMA = FileSchema(
                     "authors": ListOf(Str()),
                     "title": Str(),
                     "journal": Str(),
-                    "year": Str(),  # 允许 "2024" 或 "2024a"
-                    "volume": Str(),
-                    "issue": Str(),
+                    "year": Union((Int(1000, 9999), Str(pattern=re.compile(r"^\d{4}[a-z]?$")))),  # 2023 或 "2023a"
+                    "volume": Union((Int(), Str())),
+                    "issue": Union((Int(), Str())),
                     "pages": Str(),
                     "publisher": Str(),
                     "place": Str(),
@@ -81,7 +82,7 @@ REFERENCES_SCHEMA = FileSchema(
                     "patent_no": Str(),
                     "url": Str(),
                     "doi": Str(),
-                    "accessed": Str(),
+                    "accessed": Str(),  # ISO 日期 2025-11-30 或年份
                     "language": Str(),
                     "note": Str(),
                 }

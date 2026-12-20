@@ -1,7 +1,49 @@
 # docx-manager
 
-> Markdown 为唯一主稿的 Word 报告管理器。状态：**阶段 0（只读勘察）进行中**，尚不可用。
+> **Markdown 为唯一主稿的 Word 报告管理器。** 多人 + AI 协作写技术报告：受限 Markdown 进 Git 审核合并 → 构建成样式稳定的 DOCX/PDF → 队友用 Word 审阅 → 三方核对回收成候选补丁，人批准后合回 Markdown。
+>
+> 状态：**阶段 1 完成**（包、CLI、配置层、规则注册表、模板生成、两套样例）；`build`/`lint`/`verify` 在阶段 2–3 实现。
 
-- 设计与约束：[`AGENTS.md`](AGENTS.md)
-- 任务书原文：[`docs/brief.md`](docs/brief.md)
-- 工作日志（最新在上）：[`docs/work-log.md`](docs/work-log.md)
+- [写作指南（一页）](docs/authoring-guide.md) · [受限 Markdown 规格](docs/markdown-spec.md) · [错误编号表](docs/error-codes.md) · [CLI 参考](docs/cli.md)
+- 设计决策：[ADR 列表](docs/decisions/) · 规范登记：[rule-registry](docs/rule-registry.md) · 资源与 LFS：[assets-and-lfs](docs/assets-and-lfs.md)
+- 阶段报告：[阶段 0 勘察](docs/stage-0/README.md) · [阶段 1](docs/stage-1/README.md)
+- 代理操作手册（硬约束与工作流）：[AGENTS.md](AGENTS.md) · [工作日志](docs/work-log.md)
+
+## 安装（uv，Python 3.14）
+
+```bash
+uv sync                 # 开发环境（含 pytest/ruff）
+uv build                # 出 wheel 到 dist/
+```
+
+## 5 分钟上手
+
+```bash
+uv run docxmgr init my-report --title "设备验收报告"   # 或 --language en
+cd my-report
+uv run docxmgr lint            # 源稿检查（只报告，不改字）          —— 阶段 3
+uv run docxmgr build --pdf     # Markdown → build/<id>.docx + PDF   —— 阶段 2
+uv run docxmgr verify          # 源稿 / DOCX / PDF 三级验收          —— 阶段 3
+```
+
+正文只写受限 Markdown：标题带稳定 ID、图题写在 `![这里](路径)`、表题写在表格下一行 `: 这里`、公式 `$$…$$ {#eq:id}`、引用 `[@fig:id]` / `[@T1]`。编号全部自动生成，正文里不写显示号。
+
+## 三层
+
+```
+通用核心 docxmgr（本包，零项目知识）
+   ▲ profile（声明式 TOML，可换可锁版本）：角色、编号模式、样式映射、版式、规则级别、术语
+   ▲ 项目实例：document.toml + assets.toml + references.toml + Markdown + 资源 + 基准模板
+```
+
+`examples/acceptance-report`（中文，9 部件）与 `examples/sensor-calibration`（英文，4 部件，无封面/摘要/参考文献）用同一个包、只换配置运行——证明核心不认识任何具体项目。
+
+## 开发
+
+```bash
+uv run pytest -q          # 43 passed
+uv run ruff check . && uv run ruff format --check .
+```
+
+- 许可证：暂为私有（见 `docs/open-questions.md` Q08）。
+- 本仓库不含任何比赛/队伍/私有工程内容；`docs/stage-0/` 的勘察档案公开发布前需脱敏。

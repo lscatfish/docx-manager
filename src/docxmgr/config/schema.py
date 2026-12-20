@@ -358,7 +358,7 @@ class FileSchema:
         }
         return {
             "$schema": "https://json-schema.org/draft/2020-12/schema",
-            "$id": f"https://github.com/lscatfish/docx-manager/schema/{self.name}.toml",
+            "$id": f"https://docx-manager.invalid/schema/{self.name}.toml",
             "title": f"{self.name}.toml",
             "description": self.doc,
             "type": "object",

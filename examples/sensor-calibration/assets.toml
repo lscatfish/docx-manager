@@ -1,0 +1,17 @@
+# Asset manifest: one stable ID per binary asset (paths may change, IDs do not).
+schema_version = 1
+
+[[assets]]
+id = "fig-arch"
+path = "assets/sample.svg"
+embed = "native"
+license = "proprietary"
+source = "self-drawn"
+privacy = "internal"
+
+[[assets]]
+id = "fig-residuals"
+path = "assets/residuals.png"
+license = "proprietary"
+source = "generated"
+privacy = "internal"

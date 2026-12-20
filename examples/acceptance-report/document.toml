@@ -1,0 +1,93 @@
+# docx-manager 项目清单。所有路径相对本文件所在目录；用 UTF-8 + LF 保存。
+# 文档：docs/markdown-spec.md（写法）、docs/authoring-guide.md（一页指南）
+# 注意 TOML 规则：顶层键必须写在所有 [表] 之前。
+schema_version = 1
+
+# 不视为源稿的文件/目录（写作要点、过程稿等）
+ignore = []
+
+[project]
+id = "acceptance-report"
+title = "XY-200 型伺服控制器验收报告"
+language = "zh-CN"
+
+# 规范包：name 为内置 profile（docxmgr profile list 查看），或改用 path 指向自定义文件
+[profile]
+name = "zh-technical-report"
+
+# 排版基准模板：由 templates/base.toml（声明式规格）生成；sha256 防止母版被悄悄替换
+[template]
+path = "templates/base.docx"
+sha256 = "25801fbb877869301d3c8ed71f343eb338d070b8bea0034c9813be002784fd36"
+spec = "templates/base.toml"
+
+# 封面/页眉元数据：键自由；cover 角色按 profile [cover.fields] 的顺序取用
+[meta]
+title = "XY-200 型伺服控制器验收报告"
+subtitle = "验收技术报告"
+report_no = "AR-2026-001"
+author = "验收组"
+client = "质量部"
+date = "2026-12-20"
+
+[assets]
+manifest = "assets.toml"
+root = "assets"
+path_base = "file"        # file = 图片路径相对所在 .md；root = 相对项目根
+
+[references]
+file = "references.toml"
+
+# ---- 项目级覆盖（可选）：规则级别/参数、术语、缩写 ----
+[overrides]
+# [overrides.rules."TEXT/TERM-FORBIDDEN"]
+# level = "error"
+# [overrides.terms]
+# forbidden = { "旧词" = "新词" }
+# [[overrides.terms.groups]]
+# preferred = "首选术语"
+# aliases = ["别名1", "别名2"]
+# [overrides.abbreviations]
+# known = ["MBD", "HIL"]
+
+# ---- 文档部件：按顺序排列；role 取自 profile.roles ----
+[[parts]]
+role = "cover"
+
+[[parts]]
+role = "abstract"
+id = "abstract"
+source = "front/abstract.md"
+
+[[parts]]
+role = "toc"
+
+[[parts]]
+role = "body"
+id = "ch-overview"
+source = "body/01_overview.md"
+
+[[parts]]
+role = "body"
+id = "ch-method"
+source = "body/02_method.md"
+
+[[parts]]
+role = "body"
+id = "ch-results"
+source = "body/03_results.md"
+
+[[parts]]
+role = "bibliography"
+
+[[parts]]
+role = "appendix"
+id = "app-records"
+source = "appendix/a_checklist.md"
+label = "A"
+
+[[parts]]
+role = "appendix"
+id = "app-followup"
+source = "appendix/b_followup.md"
+label = "B"
