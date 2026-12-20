@@ -5,6 +5,42 @@
 
 ---
 
+## 2026-12-21 02:45 — 阶段 5 进行中：export / reader / import / compare 四片叶子完成
+
+**提交链**（接 `19b98eb`）：`42712dd` review export → `a5587fe`+`752171b` 读取器（前者漏了源码，见下）→
+`bad5ca1f`→`bad5ca1` review import → `acebbcd` review compare（三方比较）→ `b29cb63` 测试夹具改用 tmp_path。
+测试 **250 passed** + 4（word）。
+
+### 做了什么
+
+| 叶子 | 产物 |
+|---|---|
+| `s5-export` | `review export` → `review/bl-<sha12>/baseline.json`：baseline ID 内容寻址；源文件 sha256 + git commit/dirty；模板 sha256；产物 sha256/页数；anchors（稳定 ID → 书签名/源文件/显示号）+ paragraphs（A 的段落表，样例 A 133 段） |
+| `s5-revisions` / `s5-unparseable` | `src/docxmgr/review/reader.py`：按段落读修订与批注，**分开登记**；同段 del+ins = 替换；自闭合 `<w:del/>` = 段落合并；rPrChange/pPrChange 可见不采纳；移动 / 表格结构类标待人工并保留证据；作者代号、`w:initials` 不读 |
+| `s5-archive` | `review import`：原件逐字节归档 `review/inbox/in-<sha12>/`（内容寻址，不覆写）；关联基线（按锚点命中数）；对不上 → unresolved、不猜段；人工核对表 |
+| `s5-threeway` | `review compare`：A（基线段落表）/ B（来稿）/ C（当前 Markdown）→ candidate（patch 带文件/行号/from/to）/ conflict（列 A/B/C + 相似度）/ pending / format_only / comment / needs_human。**默认且目前只有 dry-run** |
+
+### 设计输入与实证
+
+- 只读看了真实来稿的 XML 结构，脱敏记入 `docs/stage-5/survey-revisions.md`。三处凭记忆会写错的：`<w:del>` 有 7 个自闭合（段落合并）；替换多数在同段内 del 与 ins 隔着书签/run（相邻匹配只找到 7/39）；`w:initials` 含真名。
+- **8 份历史来稿对账**：读取器的 ins / del / 批注数与阶段 0 勘察**全部一致**。v111 有 11 段表格内文字替换——第一版把"表格里任何修订"都标待人工，收窄为只标结构类后归零。
+- 历史来稿的书签是旧构建器的 `_Toc…`，对不上 `_Ref_` 锚点——读取器如实给 None。映射属阶段 6 适配层（H6）。
+
+### 这一段摔的跤
+
+- **仓库级 `**/review/` 把源码目录 `src/docxmgr/review/` 也忽略了**：`a5587fe` 的提交里只有测试没有读取器；`git add` 报了 "paths are ignored" 我没当回事。`752171b` 补提交并把规则收窄。规则进了 AGENTS §6（含"大改动后用 worktree 干净检出跑测试"）。
+- **规矩刚立就抓到一条**：`acebbcd` 在主工作区 250 全绿，干净检出里 `test_import_without_anchors` 红——夹具用 `tempfile.mkdtemp(dir=".scratch")`，检出里没有 `.scratch/`。改用 pytest 的 `tmp_path`（`b29cb63`）。
+- **反向验证撤错两处**（撤 `anchored` 的半句、撤 `if not original.exists()`）都没红：追下去是测试的盲区——unresolved 场景里 `best` 本来就是 None；"再导一次只有 1 个归档"对固定目录名也成立。补了"不同内容两份 → 两个归档且互不覆盖"才有检验力。同理"纯格式"那条的夹具原本没有格式修订。
+- 第一版把"新增一段"当"在 C 里找 A（空串）"误判成冲突——实跑核对表看出来的。
+- 夹具第一版的替换形态不真实（整段原文在普通 run、del/ins 跟在后面），A 文本被拼成"原文+删除文字"；改成真实形态（被替换文字在 `<w:del>` 里）。
+- 一条断言"按名排序后 [0] 是 incoming"碰巧过了两次——归档目录名是 `in-<sha>`，顺序随机；改成按 sha 找目录。
+
+### 下一步
+
+`s5-apply`（显式批准才落盘，应用前备份、应用后 lint+build 留差异）→ `s5-versions` → `s5-tests`（脱敏小样例，补"锚点移位 / 来源版本错误"）→ `s5-empirical`（历史来稿走一遍 import，实证"待处理"路径）→ `s5-docs` → tag `stage-5`。
+
+---
+
 ## 2026-12-21 02:25 — 阶段 4 关闭（tag `stage-4` → `9ae59da`）；阶段 5 开工前的设计输入
 
 **tag `stage-4`**（注释 tag）指向 `9ae59da`。`stage-3` 之后 28 个提交、26 文件 +4696/−195。
