@@ -5,7 +5,7 @@
 
 ---
 
-## 2026-12-20 18:50 — survey-specs 回收并抽查通过
+## 2026-12-20 18:38 — survey-specs 回收并抽查通过
 
 `docs/stage-0/survey-specs.md`（600 行，SPEC-001～160 规则草表，冲突 C-01～C-20，过期 S-01～06，疑点 Q-01～16）。抽查 page_audit.py:258、报告用语规范.md:186、参考文献清单.md:108 三处与 survey 一致。
 
@@ -23,7 +23,7 @@
 
 ---
 
-## 2026-12-20 18:40 — 技术验证：resvg-py 0.5.0 作 SVG→PNG 转换器
+## 2026-12-20 18:36 — 技术验证：resvg-py 0.5.0 作 SVG→PNG 转换器
 
 一次性 venv `.scratch/resvg-venv`（Py3.14）：`uv pip install resvg-py pillow` 37 ms，`cp310-abi3` wheel 可直接用。
 API：`resvg_py.svg_to_bytes(svg_string=…, width=1200, background=None, skip_system_fonts=False, font_files=None, font_dirs=None, dpi=0, zoom=None, …)`，返回 PNG 字节。
