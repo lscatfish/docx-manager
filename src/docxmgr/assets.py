@@ -235,6 +235,7 @@ class AssetFact:
     is_pointer: bool = False
     pointer_oid: str | None = None
     pointer_size: int | None = None
+    lfs_tracked: bool = False  # 项目的 .gitattributes 有 filter=lfs 规则盖到它（缺失时才建议拉取）
     media_type: str | None = None  # 按内容判定
     declared_type: str | None = None  # 清单声明（media_type），没有则按扩展名推断
     sha256: str | None = None
@@ -398,6 +399,14 @@ def check_assets(project, docs: list[tuple[object, object]], c: Collector) -> As
     return report
 
 
+def _human_size(n: int) -> str:
+    """字节数按大小选单位：B / kB / MB / GB。9993 B 以前显示"0.0 MB"，完全没用的信息。"""
+    for unit, scale in (("GB", 1e9), ("MB", 1e6), ("kB", 1e3)):
+        if n >= scale:
+            return f"{n / scale:.1f} {unit}"
+    return f"{n} B"
+
+
 def _also(n: int) -> str:
     """同一文件另在几处被引用（首处已在 location 里）。"""
     return f"，另在 {n} 处引用" if n else ""
@@ -430,9 +439,10 @@ def _check_fact(
     e = f.entry
     if not f.exists:
         # 文件不在：只有项目自己声明了该类文件走 LFS，才建议拉取；否则就是漏加文件，别误导
+        f.lfs_tracked = lfs_tracked(root, f.abs_path)
         hint = (
             _pull_hint(f)
-            if lfs_tracked(root, f.abs_path)
+            if f.lfs_tracked
             else "补上文件（它不在项目的 .gitattributes LFS 规则里，拉取没有用）"
         )
         c.add(
@@ -449,7 +459,7 @@ def _check_fact(
     if f.is_pointer:
         # 任务书点名：asset ID、路径、预期类别、最小补拉建议
         expect = f.declared_type or MEDIA_BY_EXT.get(f.abs_path.suffix.lower()) or "未知"
-        size = f"，本体 {f.pointer_size / 1e6:.1f} MB" if f.pointer_size else ""
+        size = f"，本体 {_human_size(f.pointer_size)}" if f.pointer_size else ""
         c.add(
             Diagnostic(
                 "ASSET/LFS-POINTER",

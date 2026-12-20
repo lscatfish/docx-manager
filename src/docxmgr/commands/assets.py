@@ -168,7 +168,15 @@ def _extra(report, ns, project) -> dict:
                 "license": e.license if e is not None else None,
             }
         )
-    need = sorted(i["path"] for i in items if i["state"] == "pointer")
+    # 待补拉的两类：LFS 指针；缺失但项目 .gitattributes 声明了它走 LFS（check 对后者也建议拉取，
+    # 以前这里却只收指针——两个子命令自相矛盾）。lfs_tracked 的事实由对账层记在 fact 上，
+    # 这边不另算，免得两边再分叉。
+    need = sorted(
+        i["path"]
+        for i in items
+        if i["state"] == "pointer"
+        or (i["state"] == "missing" and getattr(report.facts.get(i["path"]), "lfs_tracked", False))
+    )
     registered_unused = sorted(
         e.path
         for e in (am.entries if am is not None else [])

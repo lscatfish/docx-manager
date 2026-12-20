@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import json
+import re
 import struct
 import zlib
 from pathlib import Path
@@ -761,3 +762,57 @@ def test_low_resolution_threshold_comes_from_profile(tmp_path: Path, capsys):
     assert "212" in low and "300" in low, low
     assert "profile" in low or "document.toml" in low, f"阈值来源要写明：{low}"
     assert code == 0  # warn 不改退出码
+
+
+def test_need_pull_includes_missing_files_tracked_by_lfs(tmp_path: Path, capsys):
+    """assets check 对"缺失但在 LFS 规则里"的图建议 git lfs pull；assets deps 的 need_pull /
+    pull_command 以前却只收指针——两个子命令自相矛盾。现在都要收：拉一次解决两类问题。"""
+    from helpers import _run
+
+    root = init_project(tmp_path, title="待补拉")
+    (root / "assets").mkdir(exist_ok=True)
+    (root / "assets" / "p.png").write_bytes(POINTER)
+    (root / ".gitattributes").write_text(
+        "*.png filter=lfs diff=lfs merge=lfs -text\n", encoding="utf-8"
+    )
+    (root / "body" / "01_overview.md").write_text(
+        "# 概述 {#sec:a}\n\n## 背景 {#sec:b}\n\n![甲](../assets/p.png){#fig:a width=50mm}\n\n"
+        "![乙](../assets/gone.png){#fig:b width=50mm}\n",
+        encoding="utf-8",
+        newline="\n",
+    )
+    assert _run(["--format", "json", "-C", str(root), "assets", "deps"]) == 0
+    data = json.loads(capsys.readouterr().out)
+    assert data["need_pull"] == ["assets/gone.png", "assets/p.png"], data["need_pull"]
+    assert data["pull_command"] == 'git lfs pull --include="assets/gone.png,assets/p.png"'
+    by = {a["path"]: a["state"] for a in data["assets"]}
+    assert by == {"assets/p.png": "pointer", "assets/gone.png": "missing"}
+
+
+def test_pointer_size_uses_fitting_unit(tmp_path: Path, capsys):
+    """本体 9993 B 以前显示"0.0 MB"——完全没用的信息。按大小选单位：B / kB / MB。"""
+    from helpers import _run
+
+    root = init_project(tmp_path, title="大小")
+    (root / "assets").mkdir(exist_ok=True)
+    sizes = {"s.png": 9993, "m.png": 482130, "l.png": 7_341_003_200}
+    lines = []
+    for i, (name, size) in enumerate(sizes.items()):
+        (root / "assets" / name).write_bytes(
+            b"version https://git-lfs.github.com/spec/v1\noid sha256:"
+            + bytes(f"{i:02x}" * 32, "ascii")
+            + f"\nsize {size}\n".encode()
+        )
+        lines.append(f"![{name}](../assets/{name}){{#fig:{i} width=40mm}}")
+    (root / "body" / "01_overview.md").write_text(
+        "# 概述 {#sec:a}\n\n## 背景 {#sec:b}\n\n" + "\n\n".join(lines) + "\n",
+        encoding="utf-8",
+        newline="\n",
+    )
+    assert _run(["-C", str(root), "assets", "check"]) == 1
+    out = capsys.readouterr().out
+    got = {name: re.search(rf"{name}.*?本体 ([^，(（]+)", out).group(1) for name in sizes}
+    assert got["s.png"] == "10.0 kB", got  # 9993 B
+    assert got["m.png"] == "482.1 kB", got
+    assert got["l.png"] == "7.3 GB", got
+    assert "0.0 MB" not in out
