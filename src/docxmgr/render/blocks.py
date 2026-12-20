@@ -86,6 +86,8 @@ class RenderContext:
     next_bookmark: int = 100
     bookmark_of: dict[str, str] = field(default_factory=dict)  # id -> 书签名
     page_width: Length = field(default_factory=lambda: Mm(170))
+    # 资源清单（AssetsManifest）：渲染要尊重条目的 embed / fallback；没有清单时是 None
+    assets: object = None
     cite_keys: dict[str, int] = field(default_factory=dict)  # 参考文献编号（由 bibliography 预填）
     cite_order: list[str] = field(default_factory=list)
     equations_rendered: int = 0

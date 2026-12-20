@@ -132,6 +132,7 @@ def build_project(
         profile=profile,
         project_root=root,
         part_dir=root,
+        assets=getattr(project, "assets", None),  # 没有资源清单时是 None：渲染层按默认处理
         numbering=numbering,
         collector=collector,
         math=math,

@@ -388,6 +388,47 @@ def check_assets(
         )
         _check_resolution(report, rel, c, min_dpi, min_dpi_origin)
 
+    # ---- 1c. fallback：SVG 的 PNG 后备（项目预先审过的那张）也算"被用到"，文件也得在 ----
+    if am is not None:
+        by_id = {e.id: e for e in am.entries}
+        for e in am.entries:
+            if not e.fallback or e.fallback not in by_id:
+                continue  # 指向不存在的 ID 由清单语义层报 ASSET/UNKNOWN-ID
+            fb = by_id[e.fallback]
+            fb_rel = fb.path.replace("\\", "/")
+            owner = next(
+                (
+                    (fn, ln)
+                    for rel in report.used_by
+                    if report.facts.get(rel) and report.facts[rel].entry is e
+                    for fn, ln in report.used_by[rel]
+                ),
+                None,
+            )
+            if owner is not None:
+                report.used_by.setdefault(fb_rel, []).append(owner)
+            if not fb_rel:
+                continue
+            fb_path = root / fb_rel
+            if not fb_path.is_file():
+                f = AssetFact(path=fb_rel, abs_path=fb_path, exists=False, entry=fb)
+                report.facts.setdefault(fb_rel, f)
+                hint = (
+                    _pull_hint(f)
+                    if lfs_tracked(root, fb_path)
+                    else "补上这张后备图，或从清单去掉 fallback"
+                )
+                c.add(
+                    Diagnostic(
+                        "ASSET/MISSING",
+                        get("ASSET/MISSING").default,
+                        f"图片文件不存在：{fb_rel}（asset {fb.id}，是 {e.id} 的 fallback）",
+                        expected=f"存在 {fb_rel}",
+                        suggestion=hint,
+                        location=Location(file=manifest_name, line=line_of.get(fb.id)),
+                    )
+                )
+
     # ---- 2. 清单自身：没用到的、没声明许可的 ----
     if am is not None:
         for e in am.entries:

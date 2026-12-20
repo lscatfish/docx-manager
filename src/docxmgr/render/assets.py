@@ -84,12 +84,45 @@ def _image_payload(ctx, f, path: Path, data: bytes) -> Payload | None:
                     location=Location(file=f.src.file, line=f.src.line_start),
                 )
             )
-        png = _svg_to_png(ctx, path, data, f)
+        # 渲染层尊重清单（以前一处都不读）：
+        #   fallback = "<asset ID>" —— 项目预先审过的 PNG 后备（任务书："经批准高分辨率 PNG 或
+        #     其他后备"），声明了就用它，不自动转；自动转的字体/箭头可能不对。
+        #   embed = "png" —— 只嵌 PNG，不写 asvg:svgBlip（兼容 WPS / 旧版 Word）。
+        # 缺失的 fallback 由对账层报 ASSET/MISSING，这里拿不到文件就不动用。
+        entry = getattr(ctx, "assets", None)
+        entry = entry.by_path.get(_rel_for_ctx(ctx, path)) if entry is not None else None
+        png = _approved_fallback(ctx, entry)
+        if png is None:
+            png = _svg_to_png(ctx, path, data, f)
         if png is None:
             return None
+        if entry is not None and entry.embed == "png":
+            return Payload(kind="png", data=png)
         return Payload(kind="svg", data=data, svg=data, png=png)
     kind = "png" if path.suffix.lower() == ".png" else "jpeg"
     return Payload(kind=kind, data=data)
+
+
+def _approved_fallback(ctx, entry) -> bytes | None:
+    """清单为这张 SVG 指定的 PNG 后备（fallback = "<asset ID>"）；没声明、或文件不在就返回 None。"""
+    if entry is None or not entry.fallback or ctx.assets is None:
+        return None
+    target = next((e for e in ctx.assets.entries if e.id == entry.fallback), None)
+    if target is None:
+        return None  # 指向不存在的 ID：清单语义层已报 ASSET/UNKNOWN-ID
+    p = ctx.project_root / target.path
+    if not p.is_file():
+        return None  # 对账层已报 ASSET/MISSING
+    with timed(getattr(ctx, "timings", None), "assets"):
+        return p.read_bytes()
+
+
+def _rel_for_ctx(ctx, path: Path) -> str:
+    """图片相对项目根的路径（正斜杠）——资源清单 by_path 的键。"""
+    try:
+        return path.resolve().relative_to(ctx.project_root.resolve()).as_posix()
+    except ValueError:
+        return path.as_posix()
 
 
 def _svg_to_png(ctx, path: Path, svg: bytes, f) -> bytes | None:

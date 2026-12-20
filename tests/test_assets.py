@@ -1062,3 +1062,140 @@ def test_assets_github_format_falls_back_to_text_for_list_and_deps(tmp_path: Pat
     assert _run(["--format", "github", "-C", str(root), "assets", "deps"]) == 0
     out = capsys.readouterr().out
     assert "git lfs pull" in out, out
+
+
+def _embed_project(tmp_path: Path, embed: str | None) -> Path:
+    root = init_project(tmp_path, title=f"embed-{embed}")
+    (root / "assets").mkdir(exist_ok=True)
+    (root / "assets" / "a.svg").write_text(
+        '<svg xmlns="http://www.w3.org/2000/svg" width="80" height="40">'
+        '<rect width="80" height="40" fill="#07c"/></svg>',
+        encoding="utf-8",
+    )
+    (root / "assets.toml").write_text(
+        'schema_version = 1\n\n[[assets]]\nid = "fig-a"\npath = "assets/a.svg"\nlicense = "proprietary"\n'
+        + (f'embed = "{embed}"\n' if embed else "")
+        + 'media_type = "image/svg+xml"\n',
+        encoding="utf-8",
+        newline="\n",
+    )
+    (root / "body" / "01_overview.md").write_text(
+        "# 概述 {#sec:a}\n\n## 背景 {#sec:b}\n\n![甲](../assets/a.svg){#fig:a width=60mm}\n",
+        encoding="utf-8",
+        newline="\n",
+    )
+    return root
+
+
+def _embedded(docx: Path) -> tuple[int, int, str]:
+    """(svgBlip 次数, PNG 后备数, 图的扩展名 blip 指向)"""
+    import zipfile
+
+    with zipfile.ZipFile(docx) as z:
+        xml = z.read("word/document.xml").decode("utf-8")
+        rels = z.read("word/_rels/document.xml.rels").decode("utf-8")
+    import re
+
+    targets = re.findall(r'Target="(media/[^"]+)"', rels)
+    return xml.count("asvg:svgBlip"), sum(t.endswith(".png") for t in targets), ",".join(targets)
+
+
+def test_manifest_embed_png_is_honored(tmp_path: Path):
+    """清单写 embed = "png"：只嵌 PNG，不写 asvg:svgBlip（兼容 WPS / 旧版 Word 的场合）。
+    以前渲染层根本不读清单，embed="png" 照样原生嵌入——用户以为转了 PNG，其实没有。"""
+    from helpers import _run
+
+    png_only = _embed_project(tmp_path / "png", "png")
+    assert _run(["-C", str(png_only), "build"]) == 0
+    blips, pngs, targets = _embedded(next((png_only / "build").glob("*.docx")))
+    assert blips == 0, "embed=png 不该有 svgBlip"
+    assert pngs == 1 and targets.endswith(".png"), targets
+    # media 里也不该留 .svg（PNG-only 的产物里带着 SVG 没有意义）
+    import zipfile
+
+    assert not [
+        n
+        for n in zipfile.ZipFile(next((png_only / "build").glob("*.docx"))).namelist()
+        if n.endswith(".svg")
+    ]
+
+
+def test_manifest_embed_native_or_unset_keeps_svg_blip(tmp_path: Path):
+    """embed = "native" 或没写：原生 SVG + PNG 后备（现有行为）。"""
+    from helpers import _run
+
+    for tag, embed in (("native", "native"), ("unset", None)):
+        root = _embed_project(tmp_path / tag, embed)
+        assert _run(["-C", str(root), "build"]) == 0
+        blips, pngs, targets = _embedded(next((root / "build").glob("*.docx")))
+        assert blips == 1 and pngs == 1 and targets.endswith(".svg"), (tag, blips, pngs, targets)
+
+
+def test_manifest_fallback_supplies_the_approved_png(tmp_path: Path, capsys):
+    """fallback = "<asset ID>"：项目预先审过的 PNG 后备（任务书："经批准高分辨率 PNG 或其他后备"）。
+    以前只校验引用完整性，渲染时照旧自动转——用户准备的那张审过的图根本没被用上。
+    现在声明了 fallback 就用它，不再自动转；fallback 指向的文件缺失则如实报，不悄悄换成自动转。"""
+    import zipfile
+
+    from helpers import _run
+
+    root = init_project(tmp_path / "fb", title="fallback")
+    (root / "assets").mkdir(exist_ok=True)
+    (root / "assets" / "a.svg").write_text(
+        '<svg xmlns="http://www.w3.org/2000/svg" width="80" height="40"/>', encoding="utf-8"
+    )
+    (root / "assets" / "a-fallback.png").write_bytes(_png(640, 320))
+    (root / "assets.toml").write_text(
+        "schema_version = 1\n\n"
+        '[[assets]]\nid = "fig-a"\npath = "assets/a.svg"\nlicense = "proprietary"\n'
+        'fallback = "fig-a-png"\n\n'
+        '[[assets]]\nid = "fig-a-png"\npath = "assets/a-fallback.png"\nlicense = "proprietary"\n',
+        encoding="utf-8",
+        newline="\n",
+    )
+    (root / "body" / "01_overview.md").write_text(
+        "# 概述 {#sec:a}\n\n## 背景 {#sec:b}\n\n![甲](../assets/a.svg){#fig:a width=60mm}\n",
+        encoding="utf-8",
+        newline="\n",
+    )
+    assert _run(["-C", str(root), "build"]) == 0
+    capsys.readouterr()
+    with zipfile.ZipFile(next((root / "build").glob("*.docx"))) as z:
+        media = {n: z.read(n) for n in z.namelist() if n.startswith("word/media/")}
+    pngs = [v for n, v in media.items() if n.endswith(".png")]
+    assert len(pngs) == 1 and pngs[0] == _png(640, 320), (
+        "后备应是清单指定的那张（640×320），不是自动转的"
+    )
+    # fallback 那张自己不该被当成"没人用"
+    assert _run(["-C", str(root), "assets", "check"]) == 0
+    out = capsys.readouterr().out
+    assert "fig-a-png" not in out, out
+
+
+def test_manifest_fallback_missing_file_is_reported(tmp_path: Path, capsys):
+    """fallback 指向的文件不在：报 ASSET/MISSING 指向 fallback 那条，不悄悄退回自动转。"""
+    from helpers import _run
+
+    root = init_project(tmp_path / "fbmiss", title="fallback 缺")
+    (root / "assets").mkdir(exist_ok=True)
+    (root / "assets" / "a.svg").write_text(
+        '<svg xmlns="http://www.w3.org/2000/svg" width="80" height="40"/>', encoding="utf-8"
+    )
+    (root / "assets.toml").write_text(
+        "schema_version = 1\n\n"
+        '[[assets]]\nid = "fig-a"\npath = "assets/a.svg"\nlicense = "proprietary"\n'
+        'fallback = "fig-a-png"\n\n'
+        '[[assets]]\nid = "fig-a-png"\npath = "assets/a-fallback.png"\nlicense = "proprietary"\n',
+        encoding="utf-8",
+        newline="\n",
+    )
+    (root / "body" / "01_overview.md").write_text(
+        "# 概述 {#sec:a}\n\n## 背景 {#sec:b}\n\n![甲](../assets/a.svg){#fig:a width=60mm}\n",
+        encoding="utf-8",
+        newline="\n",
+    )
+    assert _run(["-C", str(root), "lint"]) == 1
+    out = capsys.readouterr().out
+    miss = [ln for ln in out.splitlines() if "ASSET/MISSING" in ln]
+    assert miss and "a-fallback.png" in miss[0] and "fig-a-png" in miss[0], out
+    assert "fallback" in miss[0], miss[0]
