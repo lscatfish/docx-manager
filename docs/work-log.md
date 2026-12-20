@@ -5,6 +5,25 @@
 
 ---
 
+## 2026-12-21 03:40 — 阶段 5 完成（tag `stage-5`）
+
+`8286365` list / rollback + 换行保持 → `a5d93e2` 来源版本错误警示 → `563d0d7` 实证记录 → `dc0abf7` REVIEW/* 诊断、
+规则 6 条转 active、dry-run 列全、cli.md §13 → 本提交（阶段报告 + work-log）。
+stage-4 之后 14 个提交、26 文件 +3514/−30。测试 **260 passed** + 4。规则 157：120 active / 37 planned。
+
+**过关报告**：`docs/stage-5/README.md`（任务书 7 条要求 → 证据、12 条实测抓到并修的缺陷、决策、诚实限制）。
+**实证**：`docs/stage-5/empirical.md`——7 份真实历史来稿走 export/import/compare 全通，零作者信息泄漏，
+原件逐字节归档；全部如实判 unresolved（旧书签体系）。合并没做，也没假装做。
+
+**这一段的三条硬教训**（都进了 AGENTS §6 或报告 §5）：
+- 基线 current/stale 不能比产物 sha（docx 嵌日期，同一份源稿两次 build 都不同）——全套里偶尔红、单独跑绿的源头。
+- Windows 上 `read_text()`/`write_text()` 一来一回 LF → CRLF——`apply` 差点把用户源稿的换行全改了。
+- 反向验证没红，先问是不是撤错了地方、再问测试有没有检验力；今天三次都是测试的盲区。
+
+**下一步**：阶段 6（适配层：旧书签体系 → 稳定 ID；历史来稿走 anchored 路径）。Q25 / Q26 待用户确认。
+
+---
+
 ## 2026-12-21 02:45 — 阶段 5 进行中：export / reader / import / compare 四片叶子完成
 
 **提交链**（接 `19b98eb`）：`42712dd` review export → `a5587fe`+`752171b` 读取器（前者漏了源码，见下）→
