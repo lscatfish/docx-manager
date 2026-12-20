@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from docxmgr.md.model import (
-    Cite,
     CodeBlock,
     Comment,
     Emph,
@@ -106,9 +105,9 @@ def test_xref_and_cite_split():
     assert eq.sub == "d"
 
 
-def test_unknown_xref_prefix_becomes_cite_not_error():
+def test_unknown_xref_prefix_still_emits_xref_for_profile_to_judge():
     doc = parse_markdown("见[@foo:bar]。\n", file="t.md")
-    assert isinstance(doc.blocks[0].children[1], Cite)
+    assert isinstance(doc.blocks[0].children[1], XRef) and doc.blocks[0].children[1].kind == "foo"
 
 
 def test_link_and_inline_image_and_html():

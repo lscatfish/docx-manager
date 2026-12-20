@@ -59,7 +59,12 @@ CITE_RE = re.compile(
 XREF_ONE = re.compile(r"^([a-z]+):([A-Za-z0-9_-]+)(?:@([A-Za-z0-9]+))?$")
 ID_SLUG = re.compile(r"^[A-Za-z0-9_-]+$")
 PAGEBREAK = "\\pagebreak"
-KNOWN_XREF_KINDS = ("fig", "tab", "eq", "sec")  # 默认；profile [xref] 可增删
+KNOWN_XREF_KINDS = (
+    "fig",
+    "tab",
+    "eq",
+    "sec",
+)  # 默认（仅供文档/测试参考）；权威来源是 profile [xref]
 
 # 词法规则（只查局部；详见 markdown-spec §12）
 LEX: list[tuple[str, re.Pattern[str]]] = [
@@ -660,7 +665,8 @@ def _emit_text(buf: list[Inl], text: str, *, in_table: bool = False) -> None:
         inner = m.group(1)
         keys = [k.strip().lstrip("@") for k in inner.split(";")]
         single = XREF_ONE.match(keys[0]) if len(keys) == 1 else None
-        if single and single.group(1) in KNOWN_XREF_KINDS:
+        if single:
+            # 任何 kind:name 都发射 XRef；kind 是否合法由编号引擎按 profile [xref] 判定（XREF/UNKNOWN-KIND）
             buf.append(
                 XRef(
                     kind=single.group(1),
