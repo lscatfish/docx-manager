@@ -9,6 +9,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import shutil
 import subprocess
 import sys
 from datetime import UTC, datetime
@@ -27,7 +28,17 @@ def register(sub: argparse._SubParsersAction) -> None:
     sp = p.add_subparsers(dest="review_sub")
     e = sp.add_parser("export", help="登记基线：绑定源稿、模板版本、产物与锚点")
     e.set_defaults(handler=run, needs_project=True, review_sub="export")
-    for name in ("import", "list", "apply"):
+    i = sp.add_parser("import", help="归档来稿原件、关联基线、输出人工核对表（不改正文）")
+    i.add_argument("docx", type=Path, help="来稿 .docx（带修订 / 批注）")
+    i.add_argument(
+        "--author-alias",
+        action="append",
+        default=[],
+        metavar="真名=代号",
+        help="作者代号映射（可重复）；没给的作者按出现顺序编 作者1、作者2…",
+    )
+    i.set_defaults(handler=run, needs_project=True, review_sub="import")
+    for name in ("list", "apply"):
         s = sp.add_parser(name, help=f"（阶段 5 后续叶子实现）{name}")
         s.set_defaults(handler=run, needs_project=True, review_sub=name)
     p.set_defaults(handler=run, needs_project=True, review_sub=None)
@@ -153,6 +164,155 @@ def _export(ns: argparse.Namespace, c: Collector, project) -> int:
     return OK
 
 
+def _import(ns: argparse.Namespace, c: Collector, project) -> int:
+    """归档来稿原件、关联基线、输出人工核对表。**不碰正文**（任务书：不直接写正文）。"""
+    from ..review.reader import read_draft
+
+    root: Path = project.root
+    src: Path = ns.docx
+    if not src.is_file():
+        print(f"错误：来稿不存在：{src}", file=sys.stderr)
+        return CONFIG
+    aliases: dict[str, str] = {}
+    for a in ns.author_alias:
+        if "=" not in a:
+            print(f"错误：--author-alias 要写成 真名=代号：{a!r}", file=sys.stderr)
+            return USAGE
+        k, v = a.split("=", 1)
+        aliases[k] = v
+    # 基线：所有已登记的，按锚点书签命中数挑最匹配的
+    baselines = []
+    for f in sorted((root / "review").glob("bl-*/baseline.json")):
+        try:
+            baselines.append(json.loads(f.read_text(encoding="utf-8")))
+        except ValueError:
+            continue
+    all_sections: set[str] = set()
+    for b in baselines:
+        all_sections |= {
+            v["bookmark"] for v in b["anchors"].values() if v["bookmark"].startswith("_Ref_sec_")
+        }
+    draft = read_draft(src, aliases=aliases or None, section_bookmarks=all_sections)
+    in_doc = _bookmarks_in(src)
+    best, best_hits = None, 0
+    for b in baselines:
+        hits = sum(1 for v in b["anchors"].values() if v["bookmark"] in in_doc)
+        if hits > best_hits:
+            best, best_hits = b, hits
+    # 锚点名 → 稳定 ID（用最匹配的基线；对不上就没有）
+    id_of = {v["bookmark"]: k for k, v in best["anchors"].items()} if best else {}
+    anchored = best is not None and best_hits > 0
+    # 归档：按内容寻址，不覆写
+    sha = _sha(src)
+    inbox = root / "review" / "inbox" / f"in-{sha[:12]}"
+    original = inbox / "original.docx"
+    rec_path = inbox / "incoming.json"
+    if not original.exists():
+        inbox.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(src, original)
+    summary: dict[str, int] = {}
+    for p in draft.changed:
+        summary[p.kind] = summary.get(p.kind, 0) + 1
+    changes = [
+        {
+            "anchor_id": id_of.get(p.anchor),
+            "bookmark": p.anchor,
+            "kind": p.kind,
+            "in_table": p.in_table,
+            "context": p.context,
+            "deleted": p.deleted,
+            "inserted": p.inserted,
+            "needs_human": any(o.kind == "unparseable" for o in p.ops),
+            "reasons": [o.detail for o in p.ops if o.kind == "unparseable"],
+            "comments": list(p.comments),
+        }
+        for p in draft.changed
+    ]
+    comments = [
+        {
+            "id": cm.cid,
+            "author": cm.author,
+            "text": cm.text,
+            "anchors": [id_of.get(a, a) for a in cm.anchors],
+        }
+        for cm in draft.comments
+    ]
+    record = {
+        "schema_version": 1,
+        "incoming_id": f"in-{sha[:12]}",
+        "sha256": sha,
+        "bytes": src.stat().st_size,
+        "original_name": src.name,
+        "imported_at": datetime.now(UTC).isoformat(timespec="seconds"),
+        "baseline_id": best["baseline_id"] if anchored else None,
+        "status": "anchored" if anchored else "unresolved",
+        "anchor_hits": best_hits,
+        "summary": dict(sorted(summary.items())),
+        "changes": changes,
+        "comments": comments,
+        "warnings": draft.warnings,
+    }
+    rec_path.write_text(
+        json.dumps(record, ensure_ascii=False, indent=2) + "\n", encoding="utf-8", newline="\n"
+    )
+    emit(c, fmt=ns.format, command="review", extra={"incoming": record})
+    if ns.format == "text":
+        _print_incoming(record, draft, ns)
+    return OK
+
+
+def _bookmarks_in(docx: Path) -> set[str]:
+    import re
+    import zipfile
+
+    with zipfile.ZipFile(docx) as z:
+        xml = z.read("word/document.xml").decode("utf-8")
+    return set(re.findall(r'<w:bookmarkStart [^>]*w:name="(_Ref_[^"]+)"', xml))
+
+
+KIND_ZH = {
+    "replace": "替换",
+    "insert": "插入",
+    "delete": "删除",
+    "para_merge": "段落合并",
+    "format": "纯格式修订（不采纳）",
+    "comment_only": "仅批注",
+    "unparseable": "待人工",
+}
+
+
+def _print_incoming(record: dict, draft, ns) -> None:
+    print(f"来稿 {record['incoming_id']}  ← {record['original_name']}（{record['bytes']:,} B）")
+    if record["status"] == "anchored":
+        print(f"  对上基线 {record['baseline_id']}（{record['anchor_hits']} 个锚点）")
+    else:
+        print(
+            "  待处理：没有对上任何基线的锚点（来稿不是从本项目导出的审阅稿改的，或书签被改过）——不猜段落"
+        )
+    print("  " + "，".join(f"{KIND_ZH.get(k, k)} {v}" for k, v in record["summary"].items()))
+    print("  —— 人工核对表（工具不改正文）——")
+    for ch in record["changes"]:
+        where = f"{ch['anchor_id']}" if ch["anchor_id"] else f"（无锚点 {ch['bookmark'] or '?'}）"
+        tbl = " [表格内]" if ch["in_table"] else ""
+        head = f"  · {where}{tbl}  {KIND_ZH.get(ch['kind'], ch['kind'])}"
+        if ch["kind"] in ("replace", "delete") and ch["deleted"]:
+            head += f"  删：「{ch['deleted'][:60]}」"
+        if ch["kind"] in ("replace", "insert") and ch["inserted"]:
+            head += f"  加：「{ch['inserted'][:60]}」"
+        if ch["kind"] == "comment_only":
+            head += f"  现行：「{ch['context'][:60]}」"
+        print(head)
+        for r in ch["reasons"]:
+            print(f"      ⚠ 待人工：{r}")
+    for cm in record["comments"]:
+        where = "、".join(a for a in cm["anchors"] if a) or "（无锚点）"
+        print(f"  ✎ 批注 {cm['id']}（{cm['author']}）@ {where}：{cm['text']}")
+    for w in record["warnings"]:
+        print(f"  ⚠ {w}")
+    if not ns.quiet:
+        print(f"  归档：{record['incoming_id']}/original.docx（原件逐字节保留）")
+
+
 def _anchors_from_docx(docx: Path, project) -> dict[str, dict]:
     """产物 docx 里的书签名 ↔ 源稿的稳定 ID：{id: {bookmark, source, label}}。
 
@@ -221,7 +381,7 @@ def run(ns: argparse.Namespace) -> int:
             file=sys.stderr,
         )
         return USAGE
-    if cmd != "export":
+    if cmd not in ("export", "import"):
         print(f"docxmgr review {cmd}：未实现（阶段 5 后续叶子）", file=sys.stderr)
         return USAGE
     c = Collector()
@@ -231,4 +391,4 @@ def run(ns: argparse.Namespace) -> int:
         if project is not None and not ns.quiet:
             print("错误：项目配置有 error（用 docxmgr lint 看详情）", file=sys.stderr)
         return CONFIG
-    return _export(ns, c, project)
+    return _export(ns, c, project) if cmd == "export" else _import(ns, c, project)

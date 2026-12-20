@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import sys
+import tempfile
 from pathlib import Path
 
 import pytest
@@ -79,7 +81,7 @@ def test_export_without_build_refuses(tmp_path: Path, capsys):
     assert not (root / "review").exists()
 
 
-@pytest.mark.parametrize("sub", ["import", "list"])
+@pytest.mark.parametrize("sub", ["list", "apply"])
 def test_unimplemented_review_subcommands_say_so(tmp_path: Path, capsys, sub):
     """s5-archive / s5-threeway 还没做：子命令存在但明说未实现，不假装成功。"""
     root = init_project(tmp_path, title="审阅4")
@@ -88,3 +90,86 @@ def test_unimplemented_review_subcommands_say_so(tmp_path: Path, capsys, sub):
     out = capsys.readouterr()
     assert code == 2, (sub, out.out, out.err)
     assert "未实现" in (out.err + out.out), (sub, out.err, out.out)
+
+
+def _incoming(root: Path, name: str = "来稿.docx", **kw) -> Path:
+    sys.path.insert(0, str(Path(__file__).parent / "fixtures"))
+    import incoming_fixture
+
+    return incoming_fixture.make_incoming(root, Path(tempfile.mkdtemp(dir=".scratch")) / name, **kw)
+
+
+def test_import_archives_the_original_and_links_to_baseline(tmp_path: Path, capsys):
+    """任务书：来稿原件单独归档，可查到对应的发出版本；没有可靠基线或锚点就输出待处理，不静默猜段。
+    归档按内容寻址（同一份来稿导两次不产生两份）、不覆写。"""
+
+    root = init_project(tmp_path, title="归档")
+    assert _run(["-C", str(root), "build"]) == 0
+    assert _run(["-C", str(root), "review", "export"]) == 0
+    incoming = _incoming(root, original_text="这一段")
+    capsys.readouterr()
+    assert _run(["-C", str(root), "review", "import", str(incoming)]) == 0
+    out = capsys.readouterr().out
+    boxes = list((root / "review" / "inbox").iterdir())
+    assert len(boxes) == 1 and boxes[0].name.startswith("in-"), boxes
+    rec = json.loads((boxes[0] / "incoming.json").read_text(encoding="utf-8"))
+    assert rec["sha256"] == _sha(incoming) and rec["original_name"] == "来稿.docx"
+    assert (boxes[0] / "original.docx").read_bytes() == incoming.read_bytes(), "原件逐字节归档"
+    # 关联到基线：来稿里的 _Ref_ 书签对上了基线的锚点
+    assert (
+        rec["baseline_id"]
+        == json.loads(
+            next((root / "review").glob("bl-*/baseline.json")).read_text(encoding="utf-8")
+        )["baseline_id"]
+    )
+    assert rec["status"] == "anchored"
+    assert rec["summary"] == {"replace": 1, "insert": 1, "comment_only": 1}
+    assert rec["comments"] == [
+        {
+            "id": "950",
+            "author": "作者1",
+            "text": "这句需要补依据。",
+            "anchors": ["sec:overview"],  # 关联到基线后给稳定 ID，不是书签名
+        }
+    ]
+    assert "审阅人真名" not in json.dumps(rec, ensure_ascii=False), "initials 不得进归档记录"
+    # 再导一次同一份：不产生第二份归档（内容寻址）
+    assert _run(["-C", str(root), "review", "import", str(incoming)]) == 0
+    assert len(list((root / "review" / "inbox").iterdir())) == 1
+    # 不同内容的另一份来稿：各归各的，互不覆盖（固定目录名做不到这一点）
+    other = _incoming(root, name="另一份.docx", replace_with="别处改的")
+    assert _run(["-C", str(root), "review", "import", str(other)]) == 0
+    boxes = sorted((root / "review" / "inbox").iterdir())
+    assert len(boxes) == 2 and (boxes[0] / "original.docx").read_bytes() == incoming.read_bytes()
+    assert (boxes[1] / "original.docx").read_bytes() == other.read_bytes()
+    # 核对表：人可读，列出每条改动的锚点 / 类型 / 删了什么 / 加了什么 / 批注意见
+    assert "替换后的新句" in out and "应被替换的旧句" in out and "这句需要补依据。" in out
+    assert "_Ref_sec_overview" in out or "sec:overview" in out
+
+
+def test_import_without_anchors_is_pending_not_guessed(tmp_path: Path, capsys):
+    """来稿对不上任何基线锚点（比如旧构建器的 _Toc 书签）：status = unresolved，输出待处理，不猜。"""
+
+    root = init_project(tmp_path, title="归档2")
+    _run(["-C", str(root), "build"])
+    _run(["-C", str(root), "review", "export"])
+    incoming = _incoming(root, name="旧稿.docx")
+    # 把来稿里所有 _Ref_ 书签改名成 _Toc…，模拟旧构建器
+    import zipfile
+
+    with zipfile.ZipFile(incoming) as z:
+        parts = {n: z.read(n) for n in z.namelist()}
+    parts["word/document.xml"] = re.sub(
+        rb'w:name="_Ref_', b'w:name="_Toc', parts["word/document.xml"]
+    ).replace(b'w:name="_Ref', b'w:name="_Toc')
+    with zipfile.ZipFile(incoming, "w", zipfile.ZIP_DEFLATED) as z:
+        for n, b in parts.items():
+            z.writestr(n, b)
+    capsys.readouterr()
+    assert _run(["-C", str(root), "review", "import", str(incoming)]) == 0
+    out = capsys.readouterr().out
+    rec = json.loads(
+        next((root / "review" / "inbox").glob("in-*/incoming.json")).read_text(encoding="utf-8")
+    )
+    assert rec["status"] == "unresolved" and rec["baseline_id"] is None
+    assert "待处理" in out and "锚点" in out
