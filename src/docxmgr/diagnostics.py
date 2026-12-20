@@ -106,12 +106,18 @@ class Collector:
     def sorted(self) -> list[Diagnostic]:
         def key(d: Diagnostic):
             loc = d.location or Location()
+            # 先按验收级别排：source（file）→ docx（part）→ pdf（page）→ 无位置。
+            # 以前把 part 和 page 当两个独立维度，PDF 级的 part 为空字符串排最前，
+            # 结果 pdf:page1 跑到 docx:… 前面——与三级验收的顺序相反。
+            level = 0 if loc.file else 1 if loc.part else 2 if loc.page is not None else 3
             return (
+                level,
                 loc.file or "",
                 loc.part or "",
-                loc.page if loc.page is not None else -1,
                 loc.line if loc.line is not None else -1,
                 loc.col if loc.col is not None else -1,
+                loc.page if loc.page is not None else -1,
+                loc.xpath or "",
                 d.rule_id,
                 d.message,
             )

@@ -10,7 +10,7 @@ import sys
 from pathlib import Path
 
 from ..commands import note
-from ..diagnostics import Collector, Severity, emit
+from ..diagnostics import Collector, Diagnostic, Location, Severity, emit
 from ..exitcodes import CONFIG, DIAGNOSTICS, OK
 from ..lint import run_lint
 from ..md.parser import parse_markdown
@@ -164,11 +164,12 @@ def run(ns: argparse.Namespace) -> int:
         lv = getattr(eff.level, "value", eff.level)
         if lv not in ("off",) and lv != "off":
             c.add(
-                __import__("docxmgr.diagnostics", fromlist=["Diagnostic"]).Diagnostic(
+                Diagnostic(
                     "PDF/NOT-VERIFIED",
                     Severity(lv),
                     "PDF 级检查未执行",
                     expected="有渲染后端或显式 --levels pdf",
+                    location=Location(part="word/document.xml") if docx_path.is_file() else None,
                 )
             )
 

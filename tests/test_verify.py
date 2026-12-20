@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from docxmgr.diagnostics import Collector
+from docxmgr.diagnostics import Collector, Severity
 from docxmgr.md.parser import parse_markdown
 from docxmgr.project import load_project
 from docxmgr.verify import verify_docx
@@ -150,3 +150,46 @@ def test_verify_cli_reports_unverified_and_require(tmp_path: Path, capsys):
     assert "pdf 级" in out and "未验证" in out
     assert run(["-C", str(tmp_path), "verify", "--require", "pdf:word"]) == 1
     assert run(["-C", str(tmp_path), "verify", "--levels", "nope"]) == 3
+
+
+def test_every_verify_diagnostic_has_a_location(built_examples):
+    """任务书过关标准"错误有位置"同样适用于产物级。以前 verify.py 从不构造 Location——
+    21 条规则的诊断全是 <no location>；lint 侧的位置元测试覆盖不到这里。"""
+    from docxmgr.verify import verify_docx
+
+    for name, (root, docx) in built_examples.items():
+        proj, docs = _load(root)
+        c = Collector()
+        verify_docx(docx, proj, docs, c)
+        assert c.items, "示例应至少产出 TOC 占位与页数两条"
+        noloc = [
+            d.rule_id
+            for d in c.items
+            if d.location is None or not str(d.location) or str(d.location) == "<no location>"
+        ]
+        assert not noloc, f"{name}: 这些 verify 诊断没有位置：{noloc}"
+        # DOCX 级坐标是部件 + xpath，不是源稿的 file:line
+        for d in c.items:
+            if d.rule_id.startswith("DOCX/"):
+                assert d.location.part and d.location.file is None, d.format_text()
+
+
+def test_diagnostics_sort_source_then_docx_then_pdf():
+    """三级验收的顺序：source（file:line）→ docx（part#xpath）→ pdf（page）。
+    以前 part 与 page 是两个独立维度，PDF 的 part 为空排最前，pdf:page1 跑到 docx 前面。"""
+    from docxmgr.diagnostics import Diagnostic, Location
+
+    c = Collector()
+    c.add(Diagnostic("PDF/PAGE-COUNT", Severity.INFO, "p", location=Location(page=1)))
+    c.add(
+        Diagnostic(
+            "DOCX/TOC-FIELD",
+            Severity.INFO,
+            "d",
+            location=Location(part="word/document.xml", xpath="//x"),
+        )
+    )
+    c.add(Diagnostic("CFG/SCHEMA", Severity.ERROR, "n", location=None))
+    c.add(Diagnostic("MD/TAB", Severity.WARN, "s", location=Location(file="a.md", line=3)))
+    order = [d.rule_id for d in c.sorted()]
+    assert order == ["MD/TAB", "DOCX/TOC-FIELD", "PDF/PAGE-COUNT", "CFG/SCHEMA"], order

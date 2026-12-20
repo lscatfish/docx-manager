@@ -62,6 +62,52 @@ def _add(
     )
 
 
+# ---------------- 位置坐标（ADR 006：三级各有各的坐标）----------------
+#
+# 产物级诊断不用源稿的 file:line——它的自然坐标是 OOXML 部件 + xpath，PDF 级是页码。
+# Location 本来就为此设计了 part / xpath / page 三个字段，__str__ 会渲染成
+#   docx:word/document.xml#/w:p[21]   或   pdf:page3
+# 以前 verify 从不构造 Location，21 条规则的诊断全是 <no location>——用户得自己在整份文档里找。
+DOC = "word/document.xml"
+STYLES = "word/styles.xml"
+
+
+def _doc_loc(kind: str, idx: int) -> Location:
+    """body 的第 idx 个 w:p / w:tbl（1 起）。"""
+    return Location(part=DOC, xpath=f"/w:document/w:body/w:{kind}[{idx}]")
+
+
+def _doc_part_loc(part: str = DOC, *, xpath: str | None = None) -> Location:
+    """文档级/关系级：只给部件，不指具体节点。"""
+    return Location(part=part, xpath=xpath)
+
+
+def _style_loc(style_id: str) -> Location:
+    return Location(part=STYLES, xpath=f'/w:styles/w:style[@w:styleId="{style_id}"]')
+
+
+def _pdf_loc(page: int) -> Location:
+    return Location(page=page)
+
+
+def _body_index_map(d) -> dict[int, int]:
+    """python-docx 段落/表格对象 → 它在 body 里的同类序号（1 起）。
+
+    不能用 enumerate(d.paragraphs)：那不含表格内段落，但也不含 body 里的 w:tbl，
+    序号与 /w:body/w:p[N] 对不上。按 body 子元素实际顺序数。
+    """
+    out: dict[int, int] = {}
+    pi = ti = 0
+    for el in d.element.body:
+        if el.tag == qn("w:p"):
+            pi += 1
+            out[id(el)] = ("p", pi)
+        elif el.tag == qn("w:tbl"):
+            ti += 1
+            out[id(el)] = ("tbl", ti)
+    return out
+
+
 # ---------------- DOCX 级 ----------------
 
 
@@ -76,6 +122,11 @@ def verify_docx(
     document_xml = z.read("word/document.xml").decode("utf-8")
     styles_xml = z.read("word/styles.xml").decode("utf-8")
     stats = {"paragraphs": 0, "tables": 0, "omml": 0, "images": 0, "styles_used": set()}
+    body_idx = _body_index_map(d)
+
+    def ploc(p) -> Location:
+        kind, n = body_idx.get(id(p._p), ("p", 0))
+        return _doc_loc(kind, n) if n else _doc_part_loc()
 
     # 1. 样式映射完整：profile [styles] 的值都应在 styles.xml 里（template check 已查模板；这里查产物）
     mapped = set()
@@ -96,6 +147,7 @@ def verify_docx(
                 "DOCX/STYLE-MISSING",
                 f"产物缺少样式 {name!r}",
                 expected="profile [styles] 映射的样式在基准模板中存在",
+                loc=_doc_part_loc(STYLES),
             )
 
     # 2. 逐段：样式使用、空段、软回车、直接格式
@@ -121,6 +173,7 @@ def verify_docx(
                     "DOCX/EMPTY-PARA-RUN",
                     f"第 {i - empty_run + 1}–{i} 段：连续 {empty_run} 个空段垫行",
                     suggestion="用样式的段前后距控制留白，不要插空段",
+                    loc=ploc(paras[i - empty_run]),
                 )
             empty_run = 0
         # 软回车：正文/列表/题注样式里出现 w:br（非 page）就是拿软回车垫行。
@@ -145,6 +198,7 @@ def verify_docx(
                 "DOCX/SOFT-RETURN",
                 f"段落含 {len(brs)} 个软回车（w:br）：{p.text[:30]!r}",
                 suggestion="拆成两段，或用列表",
+                loc=ploc(p),
             )
         # 直接格式：字符/段落属性应一律经样式（ADR 004 §）；只允许几何量
         # 例外：引用上标 [1]（w:vertAlign）与行内代码（CodeChar 字符样式）是语义性的，不算漂移
@@ -172,6 +226,7 @@ def verify_docx(
                         "DOCX/DIRECT-FORMAT",
                         f"正文样式 {sid} 的 run 带直接字符格式：{r.text[:30]!r}",
                         expected="格式经样式施加（ADR 004）",
+                        loc=ploc(p),
                     )
                     break
         # 上下标：w:vertAlign 冒充**数学**上下标。例外：带 Citation/超链接字符样式的 run（GB/T 7714 上标引用 [1]）
@@ -190,6 +245,7 @@ def verify_docx(
                 "DOCX/TEXT-SUBSCRIPT",
                 f"用 w:vertAlign 冒充上下标：{r.text[:30]!r}（样式 {sid}）",
                 expected="数学上下标用 $x_i$（OMML）；引用上标用 Citation 字符样式",
+                loc=ploc(p),
             )
             break
 
@@ -217,6 +273,7 @@ def verify_docx(
             project,
             "DOCX/UNMAPPED-STYLE",
             f"文档使用了 profile [styles] 未映射的段落样式 {nm!r}（styleId {sid_!r}）",
+            loc=_style_loc(sid_),
         )
 
     # 3. eastAsia 字体
@@ -234,6 +291,7 @@ def verify_docx(
                 "DOCX/EASTASIA-FONT",
                 f"样式 {sid!r} 未显式设置 eastAsia 字体",
                 suggestion="在 templates/base.toml 的 [[styles]] 为该样式设 eastAsia",
+                loc=_style_loc(sid),
             )
 
     # 4. 表格：三线表边框、重复表头、列宽
@@ -244,6 +302,8 @@ def verify_docx(
     tables = d.tables
     stats["tables"] = len(tables)
     for ti, t in enumerate(tables, 1):
+        tloc = _doc_loc("tbl", ti)
+
         # 三线表的真实线宽在**单元格**边框（tcBorders）上：首行单元格的 top = 顶线，首行单元格的 bottom = 表头下线，
         # 末行单元格的 bottom = 底线；表级 tblBorders 全 nil 是正常做法。竖线不应出现在任何单元格上。
         def _cell_sz(tc, side):
@@ -290,6 +350,7 @@ def verify_docx(
                 "DOCX/TABLE-BORDER",
                 f"表 {ti}：{'；'.join(problems)}",
                 expected=f"顶/底 {exp_top}/8 pt，表头下线 {exp_inner}/8 pt，无竖线",
+                loc=tloc,
             )
         # 表头重复
         first_row = t.rows[0]._tr if len(t.rows) else None
@@ -299,7 +360,13 @@ def verify_docx(
             and first_row.find(qn("w:trPr")).find(qn("w:tblHeader")) is None
             and len(t.rows) >= 2
         ):
-            _add(c, project, "PDF/TABLE-SPLIT", f"表 {ti}：首行未设 tblHeader（跨页时不重复表头）")
+            _add(
+                c,
+                project,
+                "PDF/TABLE-SPLIT",
+                f"表 {ti}：首行未设 tblHeader（跨页时不重复表头）",
+                loc=tloc,
+            )
 
     # 5. OMML 数量 = 源稿公式数量（含行内 $…$；每个 $…$ 渲染为一个 m:oMath）
     from .lint import _inlines_of
@@ -321,6 +388,7 @@ def verify_docx(
             "DOCX/OMML-COUNT",
             f"OMML 公式 {n_omml} 个，源稿公式 {n_eq} 个",
             expected="相等",
+            loc=_doc_part_loc(),
         )
 
     # 6. 图片：真嵌入（r:embed，非 r:link）；SVG 有 svgBlip + PNG 后备
@@ -340,7 +408,13 @@ def verify_docx(
     blips = len(re.findall(r"<a:blip ", document_xml))
     stats["images"] = blips
     if document_xml.count("r:link=") > 0:
-        _add(c, project, "DOCX/IMAGE-EMBEDDED", "有图片用 r:link 外链（未真正嵌入）")
+        _add(
+            c,
+            project,
+            "DOCX/IMAGE-EMBEDDED",
+            "有图片用 r:link 外链（未真正嵌入）",
+            loc=_doc_part_loc(DOC, xpath="//a:blip[@r:id]"),
+        )
     n_svg = document_xml.count("svgBlip")
     if n_svg != n_svg_src:
         _add(
@@ -349,14 +423,28 @@ def verify_docx(
             "DOCX/IMAGE-EMBEDDED",
             f"原生 SVG 数 {n_svg}，源稿 SVG 图 {n_svg_src}",
             expected="相等",
+            loc=_doc_part_loc(),
         )
     media = [n for n in z.namelist() if n.startswith("word/media/")]
     if n_svg_src and not any(n.endswith(".svg") for n in media):
-        _add(c, project, "DOCX/IMAGE-EMBEDDED", "源稿有 SVG 但 word/media 没有 .svg 部件")
+        _add(
+            c,
+            project,
+            "DOCX/IMAGE-EMBEDDED",
+            "源稿有 SVG 但 word/media 没有 .svg 部件",
+            loc=_doc_part_loc("word/media/"),
+        )
 
     # 7. 目录域、页码域
+    toc_loc = _doc_part_loc(DOC, xpath='//w:instrText[contains(., "TOC")]')
     if "TOC \\o" not in document_xml and "TOC \\h" not in document_xml:
-        _add(c, project, "DOCX/TOC-FIELD", "产物没有 TOC 域（目录是手敲的或缺失）")
+        _add(
+            c,
+            project,
+            "DOCX/TOC-FIELD",
+            "产物没有 TOC 域（目录是手敲的或缺失）",
+            loc=_doc_part_loc(),
+        )
     elif "按 F9" in document_xml:
         # 渲染器有意保留占位：不把 Word 刷新后的域写回（Word SaveAs 会重写样式表，见 backend.py）。
         # Word 打开后 F9 即刷新；这是设计，不是缺陷——只记 info 提醒交付前刷新。
@@ -368,6 +456,7 @@ def verify_docx(
             "DOCX/TOC-FIELD",
             "目录域为占位，Word 打开后按 F9 刷新（PDF 已由后端刷新）",
             suggestion="交付 .docx 前在 Word 里 Ctrl+A → F9 并保存；或只交付 PDF",
+            loc=toc_loc,
         )
         for d_ in reversed(c.items):
             if d_.rule_id == "DOCX/TOC-FIELD" and "占位" in d_.message:
@@ -376,7 +465,13 @@ def verify_docx(
     footers = [n for n in z.namelist() if re.match(r"word/footer\d*\.xml", n)]
     has_page = any("PAGE" in z.read(n).decode("utf-8") for n in footers)
     if not has_page:
-        _add(c, project, "DOCX/PAGE-FIELD", "页脚没有 PAGE 域")
+        _add(
+            c,
+            project,
+            "DOCX/PAGE-FIELD",
+            "页脚没有 PAGE 域",
+            loc=_doc_part_loc(footers[0] if footers else "word/footer1.xml"),
+        )
 
     # 8. 页面设置 = 模板规格（取 profile [layout.page]）
     page_cfg = project.profile.data.get("layout", {}).get("page", {})
@@ -396,6 +491,7 @@ def verify_docx(
                 "DOCX/PAGE-SETUP",
                 f"纸张 {w_mm:.0f}×{h_mm:.0f} mm，规格 {page_cfg['width_mm']}×{page_cfg['height_mm']}",
                 expected=f"{page_cfg['width_mm']}×{page_cfg['height_mm']} mm",
+                loc=_doc_part_loc(DOC, xpath="//w:sectPr/w:pgSz"),
             )
     if m_mar and page_cfg.get("margin_mm") is not None:
         mm = page_cfg["margin_mm"]
@@ -406,13 +502,26 @@ def verify_docx(
         )
         got = [int(x) / 56.7 for x in m_mar.groups()]
         if any(abs(g - e) > 1 for g, e in zip(got, exp, strict=True)):
-            _add(c, project, "DOCX/PAGE-SETUP", f"页边距 {got} mm，规格 {exp}", expected=str(exp))
+            _add(
+                c,
+                project,
+                "DOCX/PAGE-SETUP",
+                f"页边距 {got} mm，规格 {exp}",
+                expected=str(exp),
+                loc=_doc_part_loc(DOC, xpath="//w:sectPr/w:pgMar"),
+            )
 
     # 9. 外部关系：只允许 http(s) 超链接
     rels = z.read("word/_rels/document.xml.rels").decode("utf-8")
     for tgt in re.findall(r'Target="([^"]+)"[^>]*TargetMode="External"', rels):
         if not tgt.startswith(("http://", "https://", "mailto:")):
-            _add(c, project, "DOCX/EXTERNAL-LINK", f"外部关系指向非 http(s)：{tgt[:60]!r}")
+            _add(
+                c,
+                project,
+                "DOCX/EXTERNAL-LINK",
+                f"外部关系指向非 http(s)：{tgt[:60]!r}",
+                loc=_doc_part_loc("word/_rels/document.xml.rels"),
+            )
 
     # 10. 残留修订/批注（精确标签：<w:ins 空格或 > ；<w:insH>/<w:insV> 是表格边框）
     if (
@@ -427,6 +536,7 @@ def verify_docx(
             "DOCX/TRACKED-CHANGES",
             "交付产物含修订标记或批注",
             suggestion="接受/拒绝全部修订并删除批注后再交付",
+            loc=_doc_part_loc(DOC, xpath="//w:ins | //w:del | //w:commentRangeStart"),
         )
 
     # 11. 题注相邻：图题在下、表题在上（按段落顺序）
@@ -436,8 +546,11 @@ def verify_docx(
 
 def _caption_adjacency(d, project, c: Collector) -> None:
     paras = d.paragraphs
+    body_idx = _body_index_map(d)
     for i, p in enumerate(paras):
         sid = p.style.style_id if p.style is not None else ""
+        kind, n_ = body_idx.get(id(p._p), ("p", 0))
+        p_loc = _doc_loc(kind, n_) if n_ else _doc_part_loc()
         if sid == "FigureCaption":
             # 上一段应是图（drawing）或图组子题
             prev = paras[i - 1] if i > 0 else None
@@ -453,6 +566,7 @@ def _caption_adjacency(d, project, c: Collector) -> None:
                         "DOCX/CAPTION-ADJACENCY",
                         f"图题 {p.text[:30]!r} 上方不是图",
                         expected="图题在图正下方、相邻",
+                        loc=p_loc,
                     )
         elif sid == "TableCaption":
             # 表题的下一个 body 元素应是表格
@@ -464,6 +578,7 @@ def _caption_adjacency(d, project, c: Collector) -> None:
                     "DOCX/CAPTION-ADJACENCY",
                     f"表题 {p.text[:30]!r} 下方不是表格",
                     expected="表题在表正上方、相邻",
+                    loc=p_loc,
                 )
 
 
@@ -476,7 +591,7 @@ def verify_pdf(pdf: Path, project, c: Collector, *, backend: str) -> dict:
 
     doc = pdfium.PdfDocument(str(pdf))
     n = len(doc)
-    _add(c, project, "PDF/PAGE-COUNT", f"PDF 共 {n} 页（后端 {backend}）")
+    _add(c, project, "PDF/PAGE-COUNT", f"PDF 共 {n} 页（后端 {backend}）", loc=_pdf_loc(1))
     blank = []
     for i in range(n):
         page = doc[i]
@@ -484,9 +599,15 @@ def verify_pdf(pdf: Path, project, c: Collector, *, backend: str) -> dict:
         n_obj = sum(1 for o in page.get_objects() if o.type == pdfium.raw.FPDF_PAGEOBJ_IMAGE)
         if not text and n_obj == 0:
             blank.append(i + 1)
-    if blank:
+    # 每页一条：一条诊断只能有一个位置，塞多页就没法逐页定位
+    for pg in blank:
         _add(
-            c, project, "PDF/BLANK-PAGE", f"空白页：{blank}", suggestion="检查分页符/分节符是否多余"
+            c,
+            project,
+            "PDF/BLANK-PAGE",
+            f"第 {pg} 页空白（无文字无图）",
+            suggestion="检查分页符/分节符是否多余",
+            loc=_pdf_loc(pg),
         )
     # 孤标题：标题文字在本页最后一行
     headings = _heading_texts(project)
@@ -498,13 +619,14 @@ def verify_pdf(pdf: Path, project, c: Collector, *, backend: str) -> dict:
         last = lines[-1] if lines else ""
         if any(last.startswith(h) or last == h for h in headings) and len(last) < 40:
             orphan.append(i + 1)
-    if orphan:
+    for pg in orphan:
         _add(
             c,
             project,
             "PDF/ORPHAN-HEADING",
-            f"孤标题（标题在页末）：第 {orphan} 页",
+            f"孤标题（标题在本页末尾，正文在下一页）：第 {pg} 页",
             suggestion="标题样式设 keepNext",
+            loc=_pdf_loc(pg),
         )
     # 字体：列出使用字体，与 profile 期望集合比对
     import contextlib
@@ -529,6 +651,7 @@ def verify_pdf(pdf: Path, project, c: Collector, *, backend: str) -> dict:
             f"PDF 用了期望集合外的字体：{unexpected}",
             expected="、".join(sorted(expected)),
             suggestion="缺字体时 Word 会回退；安装字体或改 profile 字体",
+            loc=_pdf_loc(1),
         )
     return {"pages": n, "fonts": sorted(f for f in used if f)}
 
