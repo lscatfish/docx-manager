@@ -5,6 +5,74 @@
 
 ---
 
+## 2026-12-20 18:50 — survey-specs 回收并抽查通过
+
+`docs/stage-0/survey-specs.md`（600 行，SPEC-001～160 规则草表，冲突 C-01～C-20，过期 S-01～06，疑点 Q-01～16）。抽查 page_audit.py:258、报告用语规范.md:186、参考文献清单.md:108 三处与 survey 一致。
+
+**关键事实**
+
+- 规范来源三层且文档自述优先级：**官方模板实测值 → 国标 → 学术惯例**（格式:3、用语:189-192）。8 份文档提到的国标**全部只有标准号没有条款**；GB/T 15835 全仓未出现。
+- 规范文档（12-15～17）**旧于**实现与源稿（12-20），三大冲突：题注分隔符（文档 `图4-6` vs 模板/实现/源稿 `图4.6`）、装订线（10 mm vs 0）、二三级标题间距（"各空一行" vs "段前段后为零"）。
+- 人称：基线:11/用语:144 现行口径是**主语用"我们"**、不用"本项目"（C-05/C-06）；page_audit 只禁"课题组"。→ 人称规则完全是项目词表，核心不得内置。
+- 千分位规则**无成文**（仅"千位分隔统一"五字）；任务书 §4 把它列为"典型项目规则"→ 登记为 TEAM，来源写"任务书 §4"，排除范围由 profile 参数声明。
+- 可机械化的词表（模糊词、"不是…而是"、GPT 语特征、空洞修饰、自造词、内部命名、禁入词"待写/缺口/AI 工作流"、占位编号"图 2-X"、时间单位用 s、缩写首现、机构名、作品名不加引号、节末不得以图题收尾、段长）**全是项目/团队专属**，只能进 profile/项目层。
+- 文献：GB/T 7714—2005 顺序编码制，v25 实引 27 条（J14/S5/EB3/M2/C2/CP1）；条目全用半角标点（**文献条目必须豁免中文半角标点规则**）；类型码含 `[Z]`（数据手册）；工作号 `[T1]/[S1-2]/…`，Markdown 层相邻连写 `[S5][S8][S10]`，语法无成文。
+- "先整机再局部"无成文出处（Q-07）——任务书要求覆盖 → 作为 info 级审阅意见登记。
+
+**对设计的含义**：TEXT 类规则在核心里只有**机制**（词表/正则参数化、上下文豁免：文献条目、行内代码、公式、链接、URL），所有词表与阈值来自 profile/项目；基线 profile `zh-technical-report` 只放"通用中文排版"（弯引号、中文句内全角标点、中英文间不加空格、数值+单位一空格、范围号～），并标注"团队偏好/援引国标未核条款"，不写"国标要求"。
+
+---
+
+## 2026-12-20 18:40 — 技术验证：resvg-py 0.5.0 作 SVG→PNG 转换器
+
+一次性 venv `.scratch/resvg-venv`（Py3.14）：`uv pip install resvg-py pillow` 37 ms，`cp310-abi3` wheel 可直接用。
+API：`resvg_py.svg_to_bytes(svg_string=…, width=1200, background=None, skip_system_fonts=False, font_files=None, font_dirs=None, dpi=0, zoom=None, …)`，返回 PNG 字节。
+压力样例（楷体/黑体/宋体/TNR/Segoe UI、`tspan` 变色、opacity、dasharray、Q/T 路径）渲染正确，系统字体自动解析；1200 px 宽 0.06–0.28 s/张。唯一瑕疵：无粗体字面时不做合成加粗。
+
+**决策**：`resvg-py` 作为可选 extra `svg`（不进硬依赖）；需要转换而未安装时报 `ENV/CONVERTER-MISSING` 并给安装命令。缓存键 = sha256(svg 内容) + 目标宽/DPI + 转换器名与版本。比旧实现（PyMuPDF 4×、mtime+stem 缓存）更可控。
+
+---
+
+## 2026-12-20 18:32 — 技术验证：原生 SVG 嵌入 DOCX **不需要 Word COM**
+
+脚本 `.scratch/s0-deps/svg/svg_spike.py`（可复现）。做法：python-docx `run.add_picture(png)` 放 PNG 后备图 → 手工加 `Part("/word/media/imageN.svg", "image/svg+xml")` 并 `relate_to(RT.IMAGE)` → 在该图的 `a:blip` 下追加 `a:extLst/a:ext(uri="{96DAC541-7B7A-43D3-8B79-37D633B846F1}")/asvg:svgBlip r:embed=rId`（命名空间 `asvg=http://schemas.microsoft.com/office/drawing/2016/SVG/main`，**`r` 前缀要在 ext XML 里一并声明**，否则 lxml 报 "Namespace prefix r ... not defined"）。
+
+结果：python-docx 保存的包含 `image1.png + image1.svg`，`[Content_Types].json` 自动带 svg；Word 16 打开后 `InlineShapes=1`（type 17）；Word 另存后 **svgBlip 保留**（media 变为 `image1.png + image2.svg`）；导出 PDF 渲染出的是**矢量 SVG 内容**（渐变、箭头 marker、宋体/黑体/TNR 文字均正常），不是 PNG 后备。
+
+**设计含义**：旧实现"文本标记 + COM `AddPicture`"的原生 SVG 路线可替换为纯 python-docx 路线 → 跨平台、无 COM 也能嵌 SVG，且自带 PNG 后备给不支持 SVG 的消费者。profile `[assets.svg] policy = "native" | "png" | "native+fallback"`：native 需要 PNG 后备（由转换器生成或清单指定），转换器缺失时降级为 `png` 并记 warn；`ASSET/SVG-UNSAFE` 阻止原生嵌入。
+
+---
+
+## 2026-12-20 18:25 — survey-build 回收并抽查通过；规则草表与国标核对
+
+**回收**：`docs/stage-0/survey-build.md`（523 行，B:行号 = build_docx.py）。我抽查了 B:432-527、B:846-887，与 survey 所述一致。
+
+**旧构建器关键事实（决定新设计）**
+
+- 打开**官方模板**再清正文（不是新建 Document）；保留封面节；body 末尾 sectPr 作"干净种子"（删 header/footer/pgNumType/titlePg 引用）；页边距被统一覆盖为 20 mm。
+- Markdown 是**手写正则逐行状态机**，未知内容静默当正文；段落多行 `strip()` 后无空格拼接；不保留源行号。
+- 旧稿方言：图题 = 图片下一行 `^图3.1 …`；表题 = 表格上方 `^^表3.1 …`；文献工作号 `[T1]/[S1]/[V1]/[G1]/[D1]/[C1]`（可 `-N`）；`![[path]]` 双括号图片；`$$…\tag{3.1}$$`；表内 `<br>` 换行；表首格为图片 → 子图表（图片行/图名行交替）；标题手写编号；四级及以上标题落入正文。
+- **编号全部来自源稿**（图/表/公式/章），无 REF/SEQ/书签（仅 TOC、前置 PAGEREF、页脚 PAGE 三类域）→ 重排不同步的风险正是新工具要解决的。
+- 样式：大量**直接格式**而非样式（图题/表题/参考文献都是 Normal + 直接格式）；Heading 1-3 被覆盖字体字号；关闭 docDefaults 的中西文自动间距。
+- 图片：`ROOT/src → IMG_DIR/src → ROOT/正文/src` 先命中者胜，**无重名告警、可越出根目录**；非白名单 SVG 用 **PyMuPDF 4×** 栅格化到 `图片/架构图_png/<stem>.png`，缓存只看 mtime + stem（串图风险）；白名单 20 个 SVG 走 Word COM `InlineShapes.AddPicture` 原生嵌入（用文本标记 `[[path]]` 占位再 COM 替换）；逐文件名的宽度/间隙/裁切特例。
+- 表格：表级 tblBorders 全 nil + 单元格 tcBorders 三线（1.5 pt 外、0.75 pt 表头线；"合计"行上再加线）；列宽按**表头元组**查表，查不到 `autofit=True`；`cantSplit` + 首行 `tblHeader`；表后补 6 pt 空段。
+- 公式：独立公式 Normal 样式 + 两制表位 + `（tag）` 全角括号 TNR 12 pt；**公式后不插空段**；转换失败直接抛错无回退。
+- 文献：`定稿引文顺序：` 决定基础顺序；`[n]` 上标；连续 ≥3 合并 `[7-9]`；条目纯文本自清单；**缺文献不报错**（保存后才打印）。
+- 目录：`fldSimple TOC \o "1-3" \h \z \u` 占位 → 必须由 Word COM 更新。
+- 历史坑（README + 代码注释）：目录空(v9–v12)、附录页眉被当分节种子、每章页码重启、Word 自动中西文间距显宽、模板 Heading 样式冲突、公式后空段破坏分页、`YOLOv8s` 尾部误判单位、验收硬编码版本号。
+
+**对 ADR 的修正/补充**
+
+- ADR 002：表内 `<br>` 作为**表单元格内唯一允许的原始 HTML 例外**；旧拼法（`^图`/`^^表`/`[T1]`/`![[…]]`/`\tag`/手写编号/子图管道表）全部进"迁移映射表"。
+- ADR 004：新工具用样式而非直接格式承载图题/表题/参考文献/列表；模板 sectPr 作为"种子节"的做法保留；页边距不再由代码硬覆盖，以模板为准（profile 可声明校验值）。
+- 新增回归候选：同名/越界资产、LFS 指针、缺文献非零退出、公式失败含源位置、缓存键含内容哈希+转换器版本、子图 >4、模板匹配不唯一。
+
+**其他**：`docs/rule-registry.md` 草表（CFG/MD/STRUCT/XREF/MATH/ASSET/BIB/TEXT/DOCX/PDF/REVIEW）与 `docs/stage-0/survey-standards.md`（GB/T 7714—2025 于 2026-07-01 实施、2005/2015 被代替；GB/T 7713.3—2014 现行）已提交 `0c4d5f6`。
+
+**下一步**：等 outline/specs/template/assets/verify 五份 survey → 抽查 → 补全 stage-0 README §0/1/2 → 关阶段 0。
+
+---
+
 ## 2026-12-20 18:10 — 用户指示：子代理并发降到 3；依赖可行性验证完成
 
 **用户指示（已派出的 6 个不动）**：之后子代理并发上限 3 → 写入 AGENTS.md H13。
