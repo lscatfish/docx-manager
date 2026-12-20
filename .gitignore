@@ -12,7 +12,8 @@ build/
 htmlcov/
 # 构建产物与缓存永不提交（在 examples 的 build/ 目录）
 **/build/
-**/review/
+# review/ 是项目产物目录（review export 生成），由各项目自己的 .gitignore 忽略。
+# 仓库级**不能**写 **/review/：那会把源码目录 src/docxmgr/review/ 也忽略掉（2026-12-21 踩过，提交里少了读取器）。
 **/.docxmgr-cache/
 # 私有适配配置与来稿不入库（阶段 6 试点用）
 private/
