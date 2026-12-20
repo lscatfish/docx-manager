@@ -88,6 +88,7 @@ class RenderContext:
     page_width: Length = field(default_factory=lambda: Mm(170))
     # 资源清单（AssetsManifest）：渲染要尊重条目的 embed / fallback；没有清单时是 None
     assets: object = None
+    path_base: str = "file"  # 清单 assets.path_base：图片路径相对 .md（file）还是项目根（root）
     cite_keys: dict[str, int] = field(default_factory=dict)  # 参考文献编号（由 bibliography 预填）
     cite_order: list[str] = field(default_factory=list)
     equations_rendered: int = 0

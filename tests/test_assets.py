@@ -1257,3 +1257,127 @@ def test_missing_hint_follows_nested_gitattributes(tmp_path: Path, capsys):
     out = capsys.readouterr().out
     (miss,) = [ln for ln in out.splitlines() if "ASSET/MISSING" in ln]
     assert 'git lfs pull --include="assets/figs/a.png"' in miss, miss
+
+
+def test_path_base_root_is_honored_by_both_layers(tmp_path: Path):
+    """ADR 008 O1（实测坐实的假绿）：清单 assets.path_base = "root" 时，对账层按项目根解析
+    （图"就绪"），渲染层却一律按 .md 所在目录解析、找不到就静默跳过——lint / build 退出 0，
+    DOCX 里一张图都没有。根因是两层各写一份路径解析。现在两层共用同一个函数。"""
+    import zipfile
+
+    from helpers import _run
+
+    root = init_project(tmp_path, title="path_base root")
+    (root / "pics").mkdir()
+    (root / "pics" / "a.png").write_bytes(_png(1200, 800))
+    m = root / "document.toml"
+    lines = m.read_bytes().replace(b"\r\n", b"\n").decode("utf-8").split("\n")
+    for i, ln in enumerate(lines):
+        if ln.startswith("path_base = "):
+            lines[i] = 'path_base = "root"'
+    m.write_text("\n".join(lines), encoding="utf-8", newline="\n")
+    (root / "body" / "01_overview.md").write_text(
+        "# 概述 {#sec:a}\n\n## 背景 {#sec:b}\n\n![甲](pics/a.png){#fig:a width=80mm}\n",
+        encoding="utf-8",
+        newline="\n",
+    )
+    assert _run(["-C", str(root), "lint"]) == 0
+    assert _run(["-C", str(root), "build"]) == 0
+    with zipfile.ZipFile(next((root / "build").glob("*.docx"))) as z:
+        n = z.read("word/document.xml").decode().count("<w:drawing")
+    assert n == 1, f"图丢了：DOCX 里只有 {n} 张图（两层对路径的解析不一致）"
+
+
+def test_path_base_file_still_works(tmp_path: Path):
+    """默认 path_base = "file"（相对 .md）不受影响。"""
+    import zipfile
+
+    from helpers import _run
+
+    root = init_project(tmp_path, title="path_base file")
+    (root / "assets").mkdir(exist_ok=True)  # 骨架自带 assets/
+    (root / "assets" / "a.png").write_bytes(_png(1200, 800))
+    (root / "body" / "01_overview.md").write_text(
+        "# 概述 {#sec:a}\n\n## 背景 {#sec:b}\n\n![甲](../assets/a.png){#fig:a width=80mm}\n",
+        encoding="utf-8",
+        newline="\n",
+    )
+    assert _run(["-C", str(root), "build"]) == 0
+    with zipfile.ZipFile(next((root / "build").glob("*.docx"))) as z:
+        assert z.read("word/document.xml").decode().count("<w:drawing") == 1
+
+
+def test_unsupported_extension_is_reported_even_if_content_is_fine(tmp_path: Path, capsys):
+    """ADR 008 O2（假绿）：x.gif 实为 PNG——对账层按内容判为 image/png 不报，渲染层按扩展名跳过，
+    build 退出 0 而图丢了。内容认得出也救不了：渲染层只认扩展名，所以要报 UNSUPPORTED-FORMAT。"""
+    from helpers import _run
+
+    root = init_project(tmp_path, title="扩展名")
+    (root / "assets" / "x.gif").write_bytes(_png(1200, 800))
+    (root / "body" / "01_overview.md").write_text(
+        "# 概述 {#sec:a}\n\n## 背景 {#sec:b}\n\n![甲](../assets/x.gif){#fig:a width=80mm}\n",
+        encoding="utf-8",
+        newline="\n",
+    )
+    assert _run(["-C", str(root), "lint"]) == 1
+    (uns,) = [ln for ln in capsys.readouterr().out.splitlines() if "UNSUPPORTED-FORMAT" in ln]
+    assert "x.gif" in uns and "实际内容 image/png" in uns, uns
+    assert "把扩展名改成 .png" in uns, uns
+
+
+def test_unsafe_svg_is_caught_by_precheck_not_only_build(tmp_path: Path, capsys):
+    """ADR 008 O3（假绿）：含脚本的 SVG 以前只在 build 报，lint / assets check 退出 0——
+    预检对 SVG 安全是假绿。这两条读字节即可判，不是"转换时才知道"，归对账层。"""
+    from helpers import _run
+
+    root = init_project(tmp_path, title="不安全 SVG")
+    (root / "assets" / "evil.svg").write_text(
+        '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>', encoding="utf-8"
+    )
+    (root / "assets" / "ext.svg").write_text(
+        '<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">'
+        '<image xlink:href="https://example.invalid/x.png"/></svg>',
+        encoding="utf-8",
+    )
+    (root / "body" / "01_overview.md").write_text(
+        "# 概述 {#sec:a}\n\n## 背景 {#sec:b}\n\n![坏](../assets/evil.svg){#fig:a width=60mm}\n\n"
+        "![外](../assets/ext.svg){#fig:b width=60mm}\n",
+        encoding="utf-8",
+        newline="\n",
+    )
+    assert _run(["-C", str(root), "lint"]) == 1
+    out = capsys.readouterr().out
+    assert sum("ASSET/SVG-UNSAFE" in ln for ln in out.splitlines()) == 1, out
+    assert sum("ASSET/SVG-EXTERNAL" in ln for ln in out.splitlines()) == 1, out
+    assert _run(["-C", str(root), "assets", "check"]) == 1
+    # build 不再重复报（单一来源）
+    capsys.readouterr()  # 清掉上一轮 lint 的输出，只看 build 自己的
+    assert _run(["-C", str(root), "build"]) == 1
+    out = capsys.readouterr().out
+    assert sum("ASSET/SVG-UNSAFE" in ln for ln in out.splitlines()) == 1, out
+
+
+def test_lfs_tracked_reads_gitattributes_in_the_files_own_directory(tmp_path: Path):
+    """文件**自己所在目录**里的 .gitattributes 也要读——那是用户最常放的位置。
+    off-by-one：循环先查 d 再下钻，最后一级（文件所在目录）从没被检查过。
+    上一条测试只覆盖了高一层（assets/.gitattributes），所以没抓住。"""
+    p = tmp_path / "assets" / "gen" / "big.png"
+    p.parent.mkdir(parents=True)
+    root_ga = tmp_path / ".gitattributes"
+    own_ga = tmp_path / "assets" / "gen" / ".gitattributes"
+
+    root_ga.write_text("# 根没规则\n", encoding="utf-8")
+    own_ga.write_text("*.png filter=lfs diff=lfs merge=lfs -text\n", encoding="utf-8")
+    assert lfs_tracked(tmp_path, p) is True, "文件所在目录开了 LFS：应建议拉取"
+
+    root_ga.write_text("*.png filter=lfs diff=lfs merge=lfs -text\n", encoding="utf-8")
+    own_ga.write_text("big.png -filter\n", encoding="utf-8")
+    assert lfs_tracked(tmp_path, p) is False, "更深的目录取消了：应说补上文件"
+
+    root_ga.write_text("*.png -filter\n", encoding="utf-8")
+    own_ga.write_text("*.png filter=lfs diff=lfs merge=lfs -text\n", encoding="utf-8")
+    assert lfs_tracked(tmp_path, p) is True, "更深的目录开了：应建议拉取"
+
+    # 文件直接在根下：根那份就是它"所在目录"的
+    root_ga.write_text("big.png filter=lfs\n", encoding="utf-8")
+    assert lfs_tracked(tmp_path, tmp_path / "big.png") is True

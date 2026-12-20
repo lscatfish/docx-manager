@@ -56,6 +56,11 @@ MEDIA_BY_EXT = {
     ".jpeg": "image/jpeg",
     ".svg": "image/svg+xml",
 }
+IMG_EXT = frozenset(MEDIA_BY_EXT)  # 支持的图片扩展名：对账层与渲染层共用一份，免得各自漂移
+UNSAFE_SVG = re.compile(rb"<script\b|\son[a-z]+\s*=|<foreignObject\b|javascript:|<!ENTITY", re.I)
+EXTERNAL_SVG = re.compile(
+    rb"<(?:image|font|style)\b[^>]*(?:href|xlink:href)\s*=\s*[\"']https?://|<!DOCTYPE", re.I
+)
 DEFAULT_MIN_DPI = 150  # profile 没配 [assets.raster].min_dpi 时的默认：印刷常用下限
 
 
@@ -255,6 +260,11 @@ def _gitattributes_chain(root: Path, path: Path) -> list[Path]:
         if ga.is_file():
             out.append(ga)
         d = d / seg
+    # 循环结束后 d 停在文件所在目录——这一层也要查（用户最常把 .gitattributes 放在这里）。
+    # 以前漏了它：先查再下钻，最后一级从没被检查过（off-by-one）。
+    ga = d / ".gitattributes"
+    if ga.is_file() and ga not in out:
+        out.append(ga)
     return out
 
 
@@ -294,6 +304,17 @@ def _rel(p: Path, root: Path) -> str:
         return p.resolve().relative_to(root.resolve()).as_posix()
     except ValueError:
         return p.as_posix()
+
+
+def src_to_path(src: str, part_dir: Path, root: Path, base_is_file: bool) -> Path:
+    """把 Figure 的相对路径解析成绝对路径——**对账层与渲染层共用这一份**。
+
+    base_is_file（清单 assets.path_base = "file"，默认）：相对 .md 所在目录；否则相对项目根。
+    以前两层各写一份，渲染层不知道有 path_base：path_base="root" 时对账层说"就绪"、渲染层
+    却按 .md 目录找不到、静默跳过——lint / build 退出 0 而 DOCX 里一张图都没有（ADR 008 O1）。
+    """
+    base = part_dir if base_is_file else root
+    return (base / src).resolve()
 
 
 def _figures(doc):
@@ -378,8 +399,7 @@ def check_assets(
                     )
                 )
                 continue
-            base = part_dir if base_is_file else root
-            p = (base / src).resolve()
+            p = src_to_path(src, part_dir, root, base_is_file)
             try:
                 p.relative_to(root.resolve())
             except ValueError:
@@ -579,13 +599,26 @@ def _check_fact(
                 location=loc,
             )
         )
-    if f.media_type is None:
+    supported_ext = f.abs_path.suffix.lower() in IMG_EXT
+    if f.media_type is None or not supported_ext:
+        # 渲染层按扩展名决定能不能嵌：内容认得出但扩展名不在支持列表（x.gif 实为 PNG）也一样会被
+        # 静默跳过——以前这里不报，build 退出 0 而图丢了（ADR 008 O2）。
+        what = (
+            f"无法识别图片内容：{f.path}"
+            if f.media_type is None
+            else f"不支持的图片扩展名 {f.abs_path.suffix}（实际内容 {f.media_type}）：{f.path}"
+        )
         c.add(
             Diagnostic(
                 "ASSET/UNSUPPORTED-FORMAT",
                 get("ASSET/UNSUPPORTED-FORMAT").default,
-                f"无法识别图片内容：{f.path}",
-                expected="PNG / JPEG / SVG",
+                what,
+                expected="扩展名为 .png / .jpg / .jpeg / .svg，且内容与扩展名一致",
+                suggestion=None
+                if f.media_type is None
+                else "把扩展名改成 "
+                + "/".join(ext for ext, t in MEDIA_BY_EXT.items() if t == f.media_type)
+                + " 再引用",
                 location=loc,
             )
         )
@@ -602,6 +635,31 @@ def _check_fact(
             )
         )
     if f.media_type == "image/svg+xml":
+        # SVG 安全与外链：读字节即可判，不是"转换时才知道"——归对账层（单一来源）。
+        # 以前只在 build 报，lint / assets check 对不安全的 SVG 退出 0：预检假绿（ADR 008 O3）。
+        svg_bytes = f.abs_path.read_bytes()
+        if UNSAFE_SVG.search(svg_bytes):
+            c.add(
+                Diagnostic(
+                    "ASSET/SVG-UNSAFE",
+                    get("ASSET/SVG-UNSAFE").default,
+                    f"SVG 含脚本 / 事件属性 / 外部实体：{f.path}",
+                    expected="不含 <script>、on* 事件、foreignObject、<!ENTITY",
+                    suggestion="重新导出为纯矢量图形；SVG 由工具生成时关闭脚本与交互选项",
+                    location=loc,
+                )
+            )
+        if EXTERNAL_SVG.search(svg_bytes):
+            c.add(
+                Diagnostic(
+                    "ASSET/SVG-EXTERNAL",
+                    get("ASSET/SVG-EXTERNAL").default,
+                    f"SVG 引用外部资源 / DOCTYPE：{f.path}",
+                    expected="自包含的 SVG（字体转轮廓、图片内嵌、不含 DOCTYPE）",
+                    suggestion="把外部资源嵌进 SVG，或去掉 DOCTYPE",
+                    location=loc,
+                )
+            )
         # SVG 里的文字依赖查看端有字体：某条 font-family 回退链**整条**都不在项目模板的字体里时，
         # 转 PNG 后备或在别的机器上会回退成别的字体，中文可能变方块——必须可见（warn）。
         chains = svg_font_families(f.abs_path.read_bytes())
@@ -655,10 +713,10 @@ def _check_resolution(
         return
     for file, line in report.used_by[rel]:
         w_attr = report.width_at.get((file, line))
-        w_src = "Markdown 的 width"
+        w_src = " Markdown 的 width"
         if w_attr is None:
             w_attr = e.width_mm if e is not None else None
-            w_src = "清单的 width_mm"
+        w_src = " 清单的 width_mm"
         if not w_attr:
             continue
         try:

@@ -3,22 +3,15 @@
 from __future__ import annotations
 
 import hashlib
-import re
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
 from .. import rules_builtin  # noqa: F401
+from ..assets import IMG_EXT, LFS_POINTER, UNSAFE_SVG  # 单一来源：常量定义在对账层
 from ..diagnostics import Diagnostic, Location
 from ..rules import get
 from ..timing import timed
-
-LFS_POINTER = re.compile(rb"^version https://git-lfs\.github\.com/spec/v1\s*$", re.M)
-UNSAFE_SVG = re.compile(rb"<script\b|\son[a-z]+\s*=|<foreignObject\b|javascript:|<!ENTITY", re.I)
-EXTERNAL_SVG = re.compile(
-    rb"<(?:image|font|style)\b[^>]*(?:href|xlink:href)\s*=\s*[\"']https?://|<!DOCTYPE", re.I
-)
-IMG_EXT = {".png", ".jpg", ".jpeg", ".svg"}
 
 
 @dataclass
@@ -41,8 +34,12 @@ def resolve_asset(ctx, f) -> tuple[Path | None, bytes | None]:
     src = f.src_path
     if "://" in src or src.startswith("data:"):
         return None, None
-    base = ctx.part_dir
-    p = (base / src).resolve()
+    # 路径解析与对账层共用同一个函数：各写一份时 path_base="root" 会让图在这里被静默丢掉
+    from ..assets import src_to_path
+
+    p = src_to_path(
+        src, ctx.part_dir, ctx.project_root, getattr(ctx, "path_base", "file") == "file"
+    )
     try:
         p.relative_to(ctx.project_root.resolve())
     except ValueError:
@@ -65,25 +62,10 @@ def image_payload(ctx, f, path: Path, data: bytes) -> Payload | None:
 
 def _image_payload(ctx, f, path: Path, data: bytes) -> Payload | None:
     if path.suffix.lower() == ".svg":
+        # SVG 安全 / 外链的诊断归对账层（读字节即可判，lint / assets check 就该报——以前只在
+        # 这里报，预检对不安全的 SVG 是假绿）。渲染层只负责不把不安全的东西嵌进去。
         if UNSAFE_SVG.search(data):
-            ctx.collector.add(
-                Diagnostic(
-                    "ASSET/SVG-UNSAFE",
-                    get("ASSET/SVG-UNSAFE").default,
-                    f"SVG 含脚本/事件/外部实体：{path.name}",
-                    location=Location(file=f.src.file, line=f.src.line_start),
-                )
-            )
             return None
-        if EXTERNAL_SVG.search(data):
-            ctx.collector.add(
-                Diagnostic(
-                    "ASSET/SVG-EXTERNAL",
-                    get("ASSET/SVG-EXTERNAL").default,
-                    f"SVG 引用外部资源/DOCTYPE：{path.name}",
-                    location=Location(file=f.src.file, line=f.src.line_start),
-                )
-            )
         # 渲染层尊重清单（以前一处都不读）：
         #   fallback = "<asset ID>" —— 项目预先审过的 PNG 后备（任务书："经批准高分辨率 PNG 或
         #     其他后备"），声明了就用它，不自动转；自动转的字体/箭头可能不对。

@@ -91,7 +91,7 @@ def run(ns: argparse.Namespace) -> int:
                 reason = (reason + "；" if reason else "") + "要求了 --pdf 但 PDF 未生成"
             # 没写出产物就别说"构建完成"（H9：上一次的有效产物保持不动）
             head = (
-                "未构建：有 error，产物未写出（上一次的产物保持不动）"
+                "未构建：有 error，产物未写出（上一次的产物保持不动）——"
                 if not_written
                 else "构建完成，但"
             )
