@@ -37,10 +37,10 @@ def libreoffice_path() -> Path | None:
     if w:
         return Path(w)
     for base in (
-        Path(os.environ.get("ProgramFiles", r"C:\Program Files"))
-        / "LibreOffice/program/soffice.exe",  # noqa: SIM112
-        Path(os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)"))
-        / "LibreOffice/program/soffice.exe",  # noqa: SIM112
+        Path(os.environ.get("ProgramFiles", r"C:\Program Files"))  # noqa: SIM112
+        / "LibreOffice/program/soffice.exe",
+        Path(os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)"))  # noqa: SIM112
+        / "LibreOffice/program/soffice.exe",
     ):
         if base.is_file():
             return base

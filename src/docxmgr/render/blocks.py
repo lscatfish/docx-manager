@@ -1,0 +1,669 @@
+"""块渲染：中立模型节点 → DOCX 段落/表格。一个 RenderContext 对应一个文档。"""
+
+from __future__ import annotations
+
+import io
+import re
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from docx.enum.table import WD_TABLE_ALIGNMENT
+from docx.enum.text import WD_ALIGN_PARAGRAPH, WD_BREAK
+from docx.oxml.ns import qn
+from docx.shared import Length, Mm, Pt
+from docx.table import Table
+from docx.text.paragraph import Paragraph
+from docx.text.run import Run
+
+from .. import rules_builtin  # noqa: F401
+from ..config.profile import Profile
+from ..diagnostics import Collector, Diagnostic, Location
+from ..md.model import (
+    Block,
+    Cite,
+    Code,
+    CodeBlock,
+    Comment,
+    Emph,
+    Equation,
+    Figure,
+    FigureGroup,
+    Heading,
+    Inl,
+    LineBreak,
+    Link,
+    ListBlock,
+    Math,
+    PageBreak,
+    Para,
+    Quote,
+    Raw,
+    RawBlock,
+    SoftBreak,
+    Text,
+    XRef,
+)
+from ..md.model import Table as MdTable
+from ..md.numbering import NumberingResult, xref_text
+from ..rules import get
+from .docx_writer import (
+    add_bookmark,
+    add_field,
+    add_tab_stop_center_at,
+    add_tab_stop_right_at,
+    el,
+    get_or_add,
+    set_cant_split,
+    set_cell_borders,
+    set_cell_margins,
+    set_cell_width,
+    set_repeat_header,
+    set_table_borders_none,
+    set_table_layout_fixed,
+    set_vertical_alignment,
+    svg_blip_run,
+)
+from .math import MathConverter
+
+SIZE_RE = re.compile(r"^\s*(\d+(?:\.\d+)?)\s*(mm|cm|px|%)?\s*$")
+
+
+@dataclass
+class RenderContext:
+    doc: object  # python-docx Document
+    profile: Profile
+    project_root: Path
+    part_dir: Path  # 当前 .md 所在目录（图片相对路径基准）
+    numbering: NumberingResult
+    collector: Collector
+    math: MathConverter | None
+    xref_cfg: dict
+    styles: dict
+    layout: dict
+    next_bookmark: int = 100
+    bookmark_of: dict[str, str] = field(default_factory=dict)  # id -> 书签名
+    page_width: Length = field(default_factory=lambda: Mm(170))
+    cite_keys: dict[str, int] = field(default_factory=dict)  # 参考文献编号（由 bibliography 预填）
+    cite_order: list[str] = field(default_factory=list)
+    equations_rendered: int = 0
+    cite_nodes: list[tuple[list[str], str, int]] = field(default_factory=list)  # (keys, file, line)
+
+    def style(self, key: str, fallback: str = "Normal") -> str:
+        name = self.styles.get(key)
+        if name and name in {s.name for s in self.doc.styles}:
+            return name
+        return fallback
+
+    def bookmark(self, node_id: str) -> str:
+        """ID → 合法书签名（字母数字下划线，≤40 字符）；同一 ID 稳定。"""
+        if node_id in self.bookmark_of:
+            return self.bookmark_of[node_id]
+        raw = re.sub(r"[^A-Za-z0-9_]", "_", node_id)[:36]
+        name = f"_Ref_{raw}"
+        self.bookmark_of[node_id] = name
+        return name
+
+
+# ---------------- 入口 ----------------
+
+
+def render_blocks(ctx: RenderContext, blocks: list[Block], *, container=None) -> list[object]:
+    """把一组块渲染到 doc（或容器，如表单元格）。返回产生的段落/表格对象列表。"""
+    out = []
+    for b in blocks:
+        r = _render_one(ctx, b, container)
+        if r is not None:
+            out.append(r)
+    return out
+
+
+def _target_container(ctx, container):
+    if container is None:
+        return ctx.doc
+    return container
+
+
+def _add_par(
+    ctx: RenderContext, style_key: str, *, container=None, text: str | None = None
+) -> Paragraph:
+    c = _target_container(ctx, container)
+    p = c.add_paragraph(style=ctx.style(style_key))
+    if text is not None:
+        p.add_run(text)
+    return p
+
+
+# ---------------- 单个块 ----------------
+
+
+def _render_one(ctx: RenderContext, b: Block, container):
+    if isinstance(b, Heading):
+        return _heading(ctx, b, container)
+    if isinstance(b, Para):
+        return _para(ctx, b, container)
+    if isinstance(b, FigureGroup):
+        return _figure_group(ctx, b, container)
+    if isinstance(b, Figure):
+        return _figure(ctx, b, container)
+    if isinstance(b, MdTable):
+        return _table(ctx, b, container)
+    if isinstance(b, Equation):
+        return _equation(ctx, b, container)
+    if isinstance(b, ListBlock):
+        return _list(ctx, b, container, depth=1)
+    if isinstance(b, Quote):
+        for item in b.items:
+            _render_one(ctx, item, container)
+        return None
+    if isinstance(b, CodeBlock):
+        p = _add_par(ctx, "code.block", container=container)
+        lines = b.text.split("\n")
+        for i, ln in enumerate(lines):
+            r = p.add_run(ln)
+            r.font.no_proof = True
+            if i < len(lines) - 1:
+                r.add_break()
+        return p
+    if isinstance(b, Comment):
+        return None
+    if isinstance(b, PageBreak):
+        p = ctx.doc.add_paragraph()
+        p.add_run().add_break(WD_BREAK.PAGE)
+        return p
+    if isinstance(b, RawBlock):
+        ctx.collector.add(
+            Diagnostic(
+                "MD/RAW-HTML" if b.kind == "html_block" else "MD/UNSUPPORTED-BLOCK",
+                get("MD/RAW-HTML" if b.kind == "html_block" else "MD/UNSUPPORTED-BLOCK").default,
+                f"不支持的块（{b.kind}）：{b.raw.strip()[:60]!r}",
+                location=Location(file=b.src.file, line=b.src.line_start),
+            )
+        )
+        return None
+    return None
+
+
+def _heading(ctx: RenderContext, h: Heading, container) -> Paragraph:
+    p = _add_par(ctx, f"heading.{h.level}", container=container)
+    if h.label:
+        p.add_run(h.label)
+    _inlines(ctx, p, h.children)
+    if h.id:
+        add_bookmark(p, ctx.bookmark(h.id), ctx.next_bookmark)
+        ctx.next_bookmark += 1
+    return p
+
+
+def _para(ctx: RenderContext, para: Para, container, *, style_key: str = "body") -> Paragraph:
+    # 以"关键词："/"Keywords:"开头的段落用 keywords 样式（profile 可配 keywords_prefixes）
+    prefixes = ctx.profile.data.get("keywords_prefixes") or ("关键词", "Keywords", "关键字")
+    text = "".join(getattr(c, "text", "") for c in para.children)
+    if style_key == "body" and any(text.strip().startswith(pfx) for pfx in prefixes):
+        style_key = "keywords"
+    p = _add_par(ctx, style_key, container=container)
+    _inlines(ctx, p, para.children)
+    return p
+
+
+# ---------------- 行内 ----------------
+
+
+def _inlines(
+    ctx: RenderContext,
+    p: Paragraph,
+    nodes: list[Inl],
+    *,
+    bold: bool | None = None,
+    italic: bool | None = None,
+) -> None:
+    for n in nodes:
+        if isinstance(n, Text):
+            r = p.add_run(n.text)
+            if bold is not None:
+                r.bold = bold
+            if italic is not None:
+                r.italic = italic
+        elif isinstance(n, Emph):
+            _inlines(
+                ctx,
+                p,
+                n.children,
+                bold=True if n.kind == "strong" else bold,
+                italic=True if n.kind == "em" else italic,
+            )
+        elif isinstance(n, Code):
+            r = p.add_run(n.text)
+            r.font.name = "Consolas"
+            r._r.get_or_add_rPr()
+            rf = get_or_add(r._r.rPr, "w:rFonts")
+            rf.set(qn("w:eastAsia"), "Consolas")
+            r.font.no_proof = True
+        elif isinstance(n, Math):
+            if ctx.math is None:
+                ctx.collector.add(
+                    Diagnostic(
+                        "MATH/NO-BACKEND",
+                        get("MATH/NO-BACKEND").default,
+                        "无公式后端，行内公式按原文输出",
+                        location=Location(),
+                    )
+                )
+                p.add_run(f"${n.latex}$")
+            else:
+                try:
+                    omml = ctx.math.latex_to_omml(n.latex)
+                    p._p.append(omml)
+                except Exception as exc:
+                    ctx.collector.add(
+                        Diagnostic(
+                            "MATH/CONVERT-RESIDUE",
+                            get("MATH/CONVERT-RESIDUE").default,
+                            f"行内公式转换失败：{exc}",
+                            suggestion="检查 LaTeX 语法；或登记宏到 profile [math.macros]",
+                        )
+                    )
+                    p.add_run(f"${n.latex}$")
+        elif isinstance(n, XRef):
+            _xref(ctx, p, n)
+        elif isinstance(n, Cite):
+            ctx.cite_nodes.append((n.keys, "", 0))
+            keys = list(n.keys)
+            nums = [ctx.cite_keys.get(k) for k in keys]
+            if all(nums):
+                txt = _cite_text(ctx, nums)
+            else:
+                txt = "[" + ",".join(keys) + "]"
+            r = add_field(p, "CITATION", display=txt) if False else p.add_run(txt)
+            if ctx.profile.data.get("citations", {}).get("superscript", True):
+                r.font.superscript = True
+        elif isinstance(n, Link):
+            r = p.add_run()
+            _hyperlink(ctx, p, n.href, n.children)
+        elif isinstance(n, SoftBreak):
+            # 一段一逻辑块：源稿内的软换行按空格处理（中文之间不加空格）
+            prev = p.runs[-1].text if p.runs else ""
+            if prev and _is_cjk(prev[-1]):
+                pass  # 中文间软换行不留空格
+            else:
+                p.add_run(" ")
+        elif isinstance(n, LineBreak):
+            p.add_run().add_break()
+        elif isinstance(n, Raw):
+            ctx.collector.add(
+                Diagnostic(
+                    "MD/RAW-HTML"
+                    if n.kind.startswith("html")
+                    else "MD/INLINE-IMAGE"
+                    if n.kind == "inline_image"
+                    else "MD/UNSUPPORTED-HARD-BREAK"
+                    if n.kind == "hardbreak"
+                    else "MD/UNSUPPORTED-INLINE",
+                    get(
+                        "MD/RAW-HTML"
+                        if n.kind.startswith("html")
+                        else "MD/INLINE-IMAGE"
+                        if n.kind == "inline_image"
+                        else "MD/UNSUPPORTED-HARD-BREAK"
+                        if n.kind == "hardbreak"
+                        else "MD/UNSUPPORTED-INLINE"
+                    ).default,
+                    f"不支持的行内内容（{n.kind}）：{n.raw[:50]!r}",
+                    location=Location(),
+                )
+            )
+
+
+def _is_cjk(ch: str) -> bool:
+    o = ord(ch)
+    return 0x4E00 <= o <= 0x9FFF or 0x3000 <= o <= 0x303F or 0xFF00 <= o <= 0xFFEF
+
+
+def _hyperlink(ctx: RenderContext, p: Paragraph, href: str, children: list[Inl]) -> None:
+    part = ctx.doc.part
+    r_id = part.relate_to(
+        href,
+        "http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink",
+        is_external=True,
+    )
+    h = el("w:hyperlink")
+    h.set(qn("r:id"), r_id)
+    new_run = el("w:r")
+    rPr = el("w:rPr")
+    rPr.append(el("w:rStyle", **{"w:val": "Hyperlink"}))
+    new_run.append(rPr)
+    t = el("w:t")
+    t.text = "".join(getattr(c, "text", "") for c in children)
+    new_run.append(t)
+    h.append(new_run)
+    p._p.append(h)
+
+
+def _xref(ctx: RenderContext, p: Paragraph, n: XRef) -> None:
+    key = f"{n.kind}:{n.target}"
+    target = ctx.numbering.targets.get(key)
+    if target is None:
+        p.add_run(n.raw)  # 编号阶段已报 XREF/UNRESOLVED
+        return
+    txt = xref_text(target, n.sub, ctx.xref_cfg)
+    # 子式/子图：书签挂在子项上（kind:target@sub）；无子项时挂整式/整图
+    bm = ctx.bookmark(f"{key}@{n.sub}" if n.sub else key)
+    if ctx.xref_cfg.get(n.kind, {}).get("field", True):
+        add_field(p, f"REF {bm} \\h", display=txt)
+    else:
+        p.add_run(txt)
+
+
+def _cite_text(ctx: RenderContext, nums: list[int]) -> str:
+    cfg = ctx.profile.data.get("citations", {})
+    nums = sorted(set(nums))
+    if (
+        cfg.get("collapse_range", True)
+        and len(nums) >= 3
+        and nums == list(range(nums[0], nums[-1] + 1))
+    ):
+        return f"[{nums[0]}-{nums[-1]}]"
+    return "[" + ",".join(str(n) for n in nums) + "]"
+
+
+# ---------------- 图 ----------------
+
+
+def _figure_size(
+    ctx: RenderContext, f: Figure
+) -> tuple[Length | None, Length | None, Path | None, bytes | None]:
+    """解析显示尺寸；返回 (width, height, 文件路径, 原始字节)。"""
+    from .assets import resolve_asset
+
+    path, data = resolve_asset(ctx, f)
+    w = h = None
+    if f.width:
+        m = SIZE_RE.match(f.width)
+        if m:
+            w = _length(m.group(1), m.group(2) or "mm", ctx.page_width)
+    if f.height:
+        m = SIZE_RE.match(f.height)
+        if m:
+            h = _length(m.group(1), m.group(2) or "mm", ctx.page_width)
+    return w, h, path, data
+
+
+def _length(val: str, unit: str | None, page_w: Length) -> Length:
+    v = float(val)
+    if unit == "mm":
+        return Mm(v)
+    if unit == "cm":
+        return Mm(v * 10)
+    if unit == "px":
+        return Pt(v * 0.75)
+    if unit == "%":
+        return Length(int(page_w * v / 100))
+    return Mm(v)
+
+
+def _insert_image(
+    ctx: RenderContext, p: Paragraph, f: Figure, *, max_w: Length | None = None
+) -> object | None:
+    from .assets import image_payload
+
+    w, h, path, data = _figure_size(ctx, f)
+    if path is None:
+        return None
+    payload = image_payload(ctx, f, path, data)
+    if payload is None:
+        return None
+    run = p.add_run()
+    if payload.kind == "svg":
+        inline = svg_blip_run(
+            run, io.BytesIO(payload.png), payload.svg, width=w, height=h, doc_part=ctx.doc.part
+        )
+    else:
+        inline = run.add_picture(io.BytesIO(payload.data), width=w, height=h)
+    # 超出限宽则按比例缩
+    max_w = max_w or _length(str(ctx.layout.get("figure_max_width_mm", 150)), "mm", ctx.page_width)
+    max_h = _length(str(ctx.layout.get("figure_max_height_mm", 190)), "mm", ctx.page_width)
+    if inline.width > max_w:
+        ratio = max_w / inline.width
+        inline.width, inline.height = int(inline.width * ratio), int(inline.height * ratio)
+    if inline.height > max_h:
+        ratio = max_h / inline.height
+        inline.width, inline.height = int(inline.width * ratio), int(inline.height * ratio)
+    return inline
+
+
+def _figure(ctx: RenderContext, f: Figure, container) -> Paragraph:
+    p = _add_par(ctx, "figure", container=container)
+    _insert_image(ctx, p, f)
+    cap = _add_par(ctx, "figure.caption", container=container)
+    if f.label:
+        cap.add_run(f.label + " ")
+    _inlines(ctx, cap, f.caption)
+    if f.id:
+        add_bookmark(cap, ctx.bookmark(f.id), ctx.next_bookmark)
+        ctx.next_bookmark += 1
+    return p
+
+
+def _figure_group(ctx: RenderContext, g: FigureGroup, container) -> Paragraph:
+    per_row = int(ctx.layout.get("figure_group", {}).get("per_row", 2))
+    items = g.items
+    # 每行一张图（并排布局在阶段 2 后期用表格实现；先把子图与子标做对）
+    for i, f in enumerate(items):
+        p = _add_par(ctx, "figure", container=container)
+        _insert_image(ctx, p, f, max_w=Length(int(ctx.page_width / per_row) - Mm(4)))
+        sub = chr(ord("a") + i)
+        pat = ctx.layout.get("figure_group", {}).get("sublabel_pattern", "（{sub}）")
+        # 子标：alt 文本若以"（a）"等开头则不再加；否则加 sublabel
+        cap_text = "".join(getattr(c, "text", "") for c in f.caption)
+        if re.match(r"^\s*[（(][a-z][)）]", cap_text):
+            sub_par = _add_par(ctx, "figure.subcaption", container=container)
+            _inlines(ctx, sub_par, f.caption)
+        else:
+            sub_par = _add_par(ctx, "figure.subcaption", container=container)
+            sub_par.add_run(pat.format(sub=sub) + " ")
+            _inlines(ctx, sub_par, f.caption)
+    cap = _add_par(ctx, "figure.caption", container=container)
+    if g.label:
+        cap.add_run(g.label + " ")
+    _inlines(ctx, cap, g.caption)
+    if g.id:
+        add_bookmark(cap, ctx.bookmark(g.id), ctx.next_bookmark)
+        ctx.next_bookmark += 1
+    return cap
+
+
+# ---------------- 表 ----------------
+
+
+def _table(ctx: RenderContext, t: MdTable, container) -> Table:
+    tbl_cfg = ctx.layout.get("table", {})
+    nrows, ncols = 1 + len(t.rows), len(t.header[0]) if t.header else 0
+    c = _target_container(ctx, container)
+    if t.caption:
+        cap = _add_par(ctx, "table.caption", container=container)
+        if t.label:
+            cap.add_run(t.label + " ")
+        _inlines(ctx, cap, t.caption)
+        if t.id:
+            add_bookmark(cap, ctx.bookmark(t.id), ctx.next_bookmark)
+            ctx.next_bookmark += 1
+    table = c.add_table(rows=nrows, cols=ncols)
+    table.alignment = WD_TABLE_ALIGNMENT.CENTER
+    table.autofit = False
+    set_table_borders_none(table)
+    total = ctx.page_width
+    set_table_layout_fixed(table, total)
+    col_w = int(total / ncols) if ncols else total
+    set_cell_margins(
+        table,
+        top_pt=tbl_cfg.get("cell_inset_pt", 3),
+        bottom_pt=tbl_cfg.get("cell_inset_pt", 3),
+        left_pt=tbl_cfg.get("cell_inset_pt", 3),
+        right_pt=tbl_cfg.get("cell_inset_pt", 3),
+    )
+    # profile 的 *_eighth_pt 已是八分之一磅单位，直接作 w:sz
+    top_sz = int(tbl_cfg.get("border_top_eighth_pt", 12))
+    hdr_sz = int(tbl_cfg.get("border_header_eighth_pt", 6))
+    bot_sz = int(tbl_cfg.get("border_bottom_eighth_pt", 12))
+    total_kw = tbl_cfg.get("total_row_keyword", "合计")
+
+    def fill(row, cells, style_key, is_header, is_last):
+        for j, cell_nodes in enumerate(cells):
+            cell = row.cells[j]
+            set_cell_width(cell, Length(col_w))
+            set_vertical_alignment(cell, "center")
+            par = cell.paragraphs[0]
+            par.style = ctx.doc.styles[ctx.style(style_key)]
+            if not is_header and j < len(t.aligns or []) and t.aligns[j]:
+                par.alignment = {
+                    "left": WD_ALIGN_PARAGRAPH.LEFT,
+                    "center": WD_ALIGN_PARAGRAPH.CENTER,
+                    "right": WD_ALIGN_PARAGRAPH.RIGHT,
+                }[t.aligns[j]]
+            if not is_header and t.aligns and j < len(t.aligns) and t.aligns[j] is None:
+                par.alignment = (
+                    WD_ALIGN_PARAGRAPH.LEFT
+                    if _cell_is_text(cell_nodes)
+                    else WD_ALIGN_PARAGRAPH.CENTER
+                )
+            _inlines(ctx, par, cell_nodes)
+            if is_header:
+                set_cell_borders(cell, top=top_sz, bottom=hdr_sz)
+            else:
+                set_cell_borders(cell, bottom=bot_sz if is_last else None)
+
+    hdr = table.rows[0]
+    fill(hdr, t.header[0], "table.header", True, len(t.rows) == 0)
+    set_repeat_header(hdr)
+    set_cant_split(hdr)
+    for i, row_cells in enumerate(t.rows):
+        row = table.rows[i + 1]
+        is_total = (
+            any(total_kw in "".join(getattr(c, "text", "") for c in row_cells[0]) for _ in [0])
+            if row_cells
+            else False
+        )
+        if is_total:
+            for j in range(ncols):
+                set_cell_borders(row.cells[j], top=int(tbl_cfg.get("total_row_top_eighth_pt", 6)))
+        fill(row, row_cells, "table.text", False, i == len(t.rows) - 1)
+        set_cant_split(row)
+    # 表后留一点空段，避免与下一题注粘连（样式 space_after 已有；此处不加空段）
+    return table
+
+
+def _cell_is_text(nodes: list[Inl]) -> bool:
+    txt = "".join(getattr(n, "text", "") for n in nodes).strip()
+    return bool(txt) and not re.fullmatch(r"[-+−]?\d[\d,.\s]*%?", txt)
+
+
+# ---------------- 公式 ----------------
+
+
+def _bookmark_around_run(ctx: RenderContext, run: Run, name: str) -> None:
+    """书签只包住这一个 run（公式编号），这样 REF 域只回显编号而不带公式本体。"""
+    bid = ctx.next_bookmark
+    ctx.next_bookmark += 1
+    start = el("w:bookmarkStart", **{"w:id": bid, "w:name": name})
+    end = el("w:bookmarkEnd", **{"w:id": bid})
+    run._r.addprevious(start)
+    run._r.addnext(end)
+
+
+def _equation(ctx: RenderContext, e: Equation, container) -> Paragraph:
+    p = _add_par(ctx, "equation", container=container)
+    # 居中制表位 + 右制表位：公式居中、编号靠右
+    add_tab_stop_center_at(p, Length(int(ctx.page_width / 2)))
+    add_tab_stop_right_at(p, ctx.page_width)
+    num_style = ctx.doc.styles[ctx.style("equation.number")]
+    if ctx.math is None:
+        ctx.collector.add(
+            Diagnostic(
+                "MATH/NO-BACKEND",
+                get("MATH/NO-BACKEND").default,
+                "无公式后端",
+                location=Location(file=e.src.file, line=e.src.line_start),
+            )
+        )
+        p.add_run("$$" + e.latex + "$$")
+        return p
+
+    def emit_number(label: str, bm_key: str) -> None:
+        p.add_run("\t")
+        r = p.add_run(label)
+        r.style = num_style
+        if bm_key:
+            _bookmark_around_run(ctx, r, ctx.bookmark(bm_key))
+
+    try:
+        if e.sub:
+            lines = [ln for ln in e.latex.split("\n") if ln.strip()]
+            for i, ln in enumerate(lines):
+                if i > 0:
+                    p.add_run().add_break()
+                p.add_run("\t")
+                p._p.append(ctx.math.latex_to_omml(ln))
+                lbl = e.label[i] if isinstance(e.label, list) else str(e.label)
+                sub = chr(ord("a") + i)
+                if e.id:
+                    # 每个子式各一个书签（@a/@b）；整式书签（无 @）也挂在 (a) 上，供 [@eq:x] 整体引用
+                    p.add_run("\t")
+                    r = p.add_run(lbl)
+                    r.style = num_style
+                    _bookmark_around_run(ctx, r, ctx.bookmark(f"{e.id}@{sub}"))
+                    if i == 0:
+                        _bookmark_around_run(ctx, r, ctx.bookmark(e.id))
+                else:
+                    emit_number(lbl, "")
+        else:
+            p.add_run("\t")
+            omml = ctx.math.latex_to_omml(e.latex)
+            residue = ctx.math.has_residue(omml)
+            if residue:
+                ctx.collector.add(
+                    Diagnostic(
+                        "MATH/CONVERT-RESIDUE",
+                        get("MATH/CONVERT-RESIDUE").default,
+                        f"公式转换残留 {residue!r}：{e.latex[:50]}",
+                        location=Location(file=e.src.file, line=e.src.line_start),
+                    )
+                )
+            p._p.append(omml)
+            emit_number(e.label or "", e.id or "")
+    except Exception as exc:
+        ctx.collector.add(
+            Diagnostic(
+                "MATH/CONVERT-RESIDUE",
+                get("MATH/CONVERT-RESIDUE").default,
+                f"公式转换失败：{type(exc).__name__}: {str(exc)[:80]}",
+                expected="latex2mathml 支持的 LaTeX 子集",
+                suggestion="检查语法；aligned 等环境会回退为 matrix",
+                location=Location(file=e.src.file, line=e.src.line_start),
+            )
+        )
+        p.add_run("\t" + e.latex + "\t" + (e.label or ""))
+    ctx.equations_rendered += 1
+    return p
+
+
+# ---------------- 列表 ----------------
+
+
+def _list(ctx: RenderContext, lst: ListBlock, container, *, depth: int) -> list[Paragraph]:
+    max_depth = int(ctx.profile.data.get("list", {}).get("max_depth", 3))
+    style_key = "list.ordered" if lst.ordered else "list.bullet"
+    if depth > max_depth:
+        style_key = "list.bullet"  # 超过最大深度统一用无序
+    out = []
+    for item_blocks in lst.items:
+        first = True
+        for ib in item_blocks:
+            if isinstance(ib, Para):
+                p = _add_par(ctx, style_key if first else "body", container=container)
+                _inlines(ctx, p, ib.children)
+                out.append(p)
+                first = False
+            elif isinstance(ib, ListBlock):
+                out.extend(_list(ctx, ib, container, depth=depth + 1))
+            else:
+                _render_one(ctx, ib, container)
+    return out

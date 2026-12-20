@@ -116,6 +116,9 @@ pattern = "式{label}"
 field = true
 [xref.sec]
 pattern = "{num}节"
+
+[xref.app]
+pattern = "附录{label}"
 field = true
 
 # ---- 语义样式键 → 模板样式名（样式必须存在于基准模板）----
@@ -157,11 +160,11 @@ figure_max_width_mm = 150
 figure_max_height_mm = 190
 
 [layout.table]
-border_top_pt = 12          # 1/8 磅：12 = 1.5 pt
-border_header_pt = 6        # 0.75 pt
-border_bottom_pt = 12
+border_top_eighth_pt = 12          # 1/8 磅：12 = 1.5 pt
+border_header_eighth_pt = 6        # 0.75 pt
+border_bottom_eighth_pt = 12
 total_row_keyword = "合计"
-total_row_top_pt = 6
+total_row_top_eighth_pt = 6
 inner_horizontal_eighth_pt = 0
 inner_vertical_eighth_pt = 0
 cell_inset_pt = 3

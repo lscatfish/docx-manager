@@ -1,0 +1,301 @@
+"""文档编排：项目 → DOCX。按 document.toml 的 [[parts]] 顺序装配，处理分节、封面、目录、页眉页脚、参考文献。"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from pathlib import Path
+
+import docx
+from docx.enum.section import WD_SECTION
+from docx.oxml.ns import qn
+from docx.shared import Length
+
+from .. import rules_builtin  # noqa: F401
+from ..config.profile import Profile
+from ..diagnostics import Collector, Diagnostic, Location
+from ..md.model import Document, Heading, iter_inlines
+from ..md.numbering import number_project
+from ..md.parser import parse_markdown
+from ..rules import get
+from .backend import RenderBackendError, docx_to_pdf
+from .blocks import RenderContext, _add_par, render_blocks
+from .citations import format_references_gbt7714
+from .docx_writer import add_field, set_page_number_format
+from .math import MathBackendError, MathConverter
+
+
+@dataclass
+class BuildResult:
+    docx_path: Path | None
+    pdf_path: Path | None = None
+    pages: int | None = None
+    backend: str | None = None
+    parts_rendered: int = 0
+    headings: list[tuple[int, str, str, str]] = field(
+        default_factory=list
+    )  # (level, label+title, bookmark, part_id)
+    unresolved: list[str] = field(default_factory=list)
+    unverified: list[str] = field(default_factory=list)
+
+
+def load_template_docx(path: Path) -> docx.document.Document:
+    if not path.is_file():
+        raise FileNotFoundError(f"基准模板不存在：{path}（docxmgr template build）")
+    return docx.Document(str(path))
+
+
+def _clear_body(document) -> None:
+    """模板里只有样式与页面设置；清掉任何示例正文，保留 sectPr。"""
+    body = document.element.body
+    for child in list(body):
+        if child.tag == qn("w:sectPr"):
+            continue
+        body.remove(child)
+
+
+def build_project(
+    project,
+    *,
+    out_docx: Path,
+    pdf: Path | None = None,
+    backend: str = "auto",
+    collector: Collector | None = None,
+) -> BuildResult:
+    """Markdown → DOCX（可选 PDF）。错误不覆盖旧产物：写到临时文件成功后再 replace。"""
+    collector = collector or Collector()
+    manifest = project.manifest
+    profile: Profile = project.profile
+    root: Path = project.root
+    result = BuildResult(docx_path=None)
+
+    # ---- 1. 解析全部部件 + 编号 ----
+    parsed: list[tuple[object, Document]] = []
+    for part in manifest.parts:
+        if part.source is None:
+            continue
+        src = (root / part.source).resolve()
+        if not src.is_file():
+            collector.add(
+                Diagnostic(
+                    "CFG/PART-SOURCE-MISSING",
+                    get("CFG/PART-SOURCE-MISSING").default,
+                    f"部件源文件不存在：{part.source}",
+                    location=Location(file=str(manifest.path)),
+                )
+            )
+            continue
+        parsed.append((part, parse_markdown(src.read_text(encoding="utf-8"), file=part.source)))
+    numbering = number_project(parsed, profile, collector)
+    # 编号阶段产生的 XREF 诊断已入 collector
+
+    # ---- 2. 打开模板、清正文、建立上下文 ----
+    document = load_template_docx(manifest.template_path)
+    _clear_body(document)
+    section = document.sections[0]
+    page_w = Length(int(section.page_width) - int(section.left_margin) - int(section.right_margin))
+    styles = profile.data.get("styles", {})
+    layout = profile.data.get("layout", {})
+    math = None
+    try:
+        math = MathConverter()
+    except MathBackendError as exc:
+        collector.add(
+            Diagnostic(
+                "MATH/NO-BACKEND",
+                get("MATH/NO-BACKEND").default,
+                str(exc),
+                suggestion="安装 Office 或设置 DOCXMGR_MML2OMML_XSL",
+            )
+        )
+
+    ctx = RenderContext(
+        doc=document,
+        profile=profile,
+        project_root=root,
+        part_dir=root,
+        numbering=numbering,
+        collector=collector,
+        math=math,
+        xref_cfg=profile.data.get("xref", {}),
+        styles=styles,
+        layout=layout,
+        page_width=page_w,
+    )
+
+    # ---- 3. 参考文献预编号：按首次引用顺序（顺序编码制）----
+    bib_entries = _prepare_bibliography(project, parsed, profile, collector)
+    ctx.cite_keys = {k: i + 1 for i, (k, _) in enumerate(bib_entries)}
+
+    roles_cfg = profile.data.get("roles", {})
+    first_content_section = True
+    for part in manifest.parts:
+        role_name = part.role
+        role = roles_cfg.get(role_name, {})
+        renderer = role.get("renderer", "markdown")
+        if role.get("section") == "new" and not first_content_section:
+            section = document.add_section(WD_SECTION.NEW_PAGE)
+        first_content_section = False
+        # 页码格式
+        pn = role.get("page_numbering")
+        if pn:
+            fmt = {
+                "decimal": "decimal",
+                "upperRoman": "upperRoman",
+                "lowerRoman": "lowerRoman",
+                "none": "decimal",
+            }[pn]
+            set_page_number_format(section, fmt, start=1 if role.get("restart_numbering") else None)
+        _header_footer(ctx, section, role, manifest, part, profile)
+
+        if renderer == "cover":
+            _cover(ctx, manifest, profile, styles)
+        elif renderer == "toc":
+            _toc(ctx, profile, styles, role)
+        elif renderer == "bibliography":
+            _bibliography(ctx, profile, styles, bib_entries, role)
+        elif renderer == "markdown":
+            # 角色有固定标题（摘要/参考文献/心得体会…）且源稿不以 H1 开头时，插入角色标题
+            if role.get("title") and not _has_h1(parsed, part):
+                p = _add_par(ctx, "part.heading")
+                p.add_run(role["title"])
+            doc_i = next((i for i, (pp, _) in enumerate(parsed) if pp is part), None)
+            if doc_i is not None:
+                ctx.part_dir = (root / part.source).parent
+                render_blocks(ctx, parsed[doc_i][1].blocks)
+                _collect_headings(ctx, parsed[doc_i][1], part, result)
+        else:
+            collector.add(
+                Diagnostic(
+                    "CFG/UNKNOWN-RENDERER",
+                    get("CFG/UNKNOWN-RENDERER").default,
+                    f"未知渲染器 {renderer!r}",
+                    location=Location(file=str(manifest.path)),
+                )
+            )
+        result.parts_rendered += 1
+
+    # ---- 5. 写出（先临时文件，成功后替换；不覆盖上次有效产物）----
+    out_docx = Path(out_docx)
+    out_docx.parent.mkdir(parents=True, exist_ok=True)
+    tmp = out_docx.with_suffix(".tmp.docx")
+    document.save(str(tmp))
+    tmp.replace(out_docx)
+    result.docx_path = out_docx
+
+    if pdf is not None:
+        try:
+            result.backend = docx_to_pdf(out_docx, Path(pdf), backend=backend)
+            result.pdf_path = Path(pdf)
+            try:
+                from .backend import pdf_page_count
+
+                result.pages = pdf_page_count(Path(pdf))
+            except Exception:
+                result.unverified.append("PDF 页数")
+        except RenderBackendError as exc:
+            result.unverified.append(f"PDF 渲染（{exc}）")
+    return result
+
+
+def _has_h1(parsed, part) -> bool:
+    for pp, d in parsed:
+        if pp is part:
+            return any(isinstance(b, Heading) and b.level == 1 for b in d.blocks)
+    return False
+
+
+def _collect_headings(ctx: RenderContext, d: Document, part, result: BuildResult) -> None:
+    for b in d.blocks:
+        if isinstance(b, Heading) and b.level <= 3:
+            title = "".join(getattr(c, "text", "") for c in b.children)
+            label = (b.label or "") + title
+            bm = ctx.bookmark(b.id) if b.id else ""
+            result.headings.append((b.level, label, bm, part.id or part.role))
+
+
+def _header_footer(ctx: RenderContext, section, role, manifest, part, profile) -> None:
+    # profile 没定义 header 文本时用模板自带的（已由 template build 写入 {{part}} 占位）
+    if role.get("page_numbering") == "none":
+        # 封面：不显示页眉页脚（不同首页）
+        section.different_first_page_header_footer = True
+    # 页眉 {{part}} 替换为当前部件标题
+    title = part.title or part.label or part.id or manifest.title
+    for hf in (section.header, section.first_page_header):
+        for p in hf.paragraphs:
+            for r in p.runs:
+                if "{{part}}" in r.text:
+                    r.text = r.text.replace("{{part}}", str(title))
+
+
+def _cover(ctx: RenderContext, manifest, profile: Profile, styles: dict) -> None:
+    cover_cfg = profile.data.get("cover", {})
+    meta = manifest.meta or {}
+    title_key = cover_cfg.get("title_key", "title")
+    p = _add_par(ctx, "cover.title")
+    p.add_run(str(meta.get(title_key) or manifest.title or ""))
+    for f in cover_cfg.get("fields", []):
+        val = meta.get(f["key"])
+        if val is None or val == "":
+            if f["key"] == "date":
+                import datetime
+
+                val = datetime.date.today().isoformat()
+            else:
+                continue
+        q = _add_par(ctx, f.get("style", "cover.field"))
+        q.add_run(str(val))
+
+
+def _prepare_bibliography(project, parsed, profile, collector) -> list[tuple[str, str]]:
+    """顺序编码制：按正文首次引用顺序编号；未被引用的条目排在后面（并报 BIB/UNUSED 由 lint 负责）。"""
+    from ..md.model import Cite
+
+    order: list[str] = []
+    for _part, d in parsed:
+        for inl in iter_inlines(d.blocks):
+            if isinstance(inl, Cite):
+                for k in inl.keys:
+                    if k not in order:
+                        order.append(k)
+    by_key = project.references.by_key if project.references else {}
+    refs = []
+    for k in order:
+        if k in by_key:
+            refs.append(by_key[k])
+        else:
+            collector.add(
+                Diagnostic(
+                    "BIB/UNKNOWN-KEY",
+                    get("BIB/UNKNOWN-KEY").default,
+                    f"引用的文献 key 不存在：{k}",
+                    expected="references.toml 中存在该 key",
+                )
+            )
+    for k, r in by_key.items():
+        if k not in order:
+            refs.append(r)
+    lang = "zh" if str(project.manifest.language).startswith("zh") else "en"
+    return format_references_gbt7714(refs, lang=lang)
+
+
+def _bibliography(ctx: RenderContext, profile: Profile, styles: dict, entries, role) -> None:
+    if role.get("title"):
+        p = _add_par(ctx, "part.heading")
+        p.add_run(role["title"])
+    for i, (_key, text) in enumerate(entries, 1):
+        par = _add_par(ctx, "bibliography")
+        par.add_run(f"[{i}] {text}")
+
+
+def _toc(ctx: RenderContext, profile: Profile, styles: dict, role) -> None:
+    """目录：标题 + TOC 域（Word 打开后更新；build --pdf 时由 Word COM 的 TablesOfContents.Update() 刷新）。"""
+    if role.get("title"):
+        p = _add_par(ctx, "toc.title")
+        p.add_run(role["title"])
+    depth = role.get("toc_level", 3)
+    par = ctx.doc.add_paragraph()
+    add_field(par, f'TOC \\o "1-{depth}" \\h \\z \\u', display="（目录在 Word 中打开后按 F9 更新）")
+
+
+def _unused(*_):  # pragma: no cover
+    return None

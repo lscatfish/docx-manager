@@ -31,6 +31,11 @@ dependencies = [
 [project.optional-dependencies]
 # Windows 桌面版 Word 后端（字段刷新 / 目录更新 / PDF 导出）。非必需；缺失时相关步骤明确标"未验"。
 word = ["pywin32>=310; sys_platform == 'win32'"]
+# SVG → PNG 后备转换（原生 SVG 嵌入必须带 PNG 后备给不支持 asvg 的渲染器）
+svg = ["resvg-py>=0.5"]
+# PDF 页数/页图（verify 的 PDF 级验收）
+pdf = ["pypdfium2>=4"]
+all = ["docx-manager[word,svg,pdf]"]
 
 [project.scripts]
 docxmgr = "docxmgr.cli:main"
@@ -53,6 +58,9 @@ dev = [
   "ruff>=0.9",
   # 放 dev 组而非仅 extra：`uv run` 默认同步 dev 组，保证本机 Word 后端测试随环境可用。
   "pywin32>=310; sys_platform == 'win32'",
+  # 开发期需要全部可选后端跑真实渲染核对
+  "resvg-py>=0.5",
+  "pypdfium2>=4",
 ]
 
 [tool.ruff]

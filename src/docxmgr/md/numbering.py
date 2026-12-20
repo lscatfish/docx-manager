@@ -184,9 +184,12 @@ def number_project(
                     node.number = node.label = None
                 add_target(
                     node.id,
-                    "sec",
+                    "app" if (level == 1 and counters.appendix_label) else "sec",
                     node.number or "",
-                    (node.label or "") + _text(node.children),
+                    # 附录 H1：label 用裸字母（"A"），供 xref.app 的 "附录{label}" 用
+                    counters.appendix_label
+                    if (level == 1 and counters.appendix_label)
+                    else (node.label or "") + _text(node.children),
                     part_id,
                     doc.path,
                     node.src.line_start,
@@ -348,19 +351,22 @@ def _text(nodes) -> str:
 
 
 def xref_text(target: Target, sub: str | None, xref_cfg: dict) -> str:
-    """按 profile ``[xref].<kind>.pattern`` 生成引用文字（如"图3.1""式（3.4a）""3.2节"）。"""
+    """按 profile ``[xref].<kind>.pattern`` 生成引用文字（如"图3.1""式（3.4a）""3.2节""附录A"）。
+
+    可用占位：``{num}`` = 纯编号（子项时为 "3.4a"）；``{label}`` = 完整显示标签
+    （图/表 = "图3.1"；公式 = "（3.1）"；节 = "3.2"；附录 = "A"）。
+    """
     pat = xref_cfg.get(target.kind, {}).get("pattern", "{num}")
-    if target.kind == "sec":
-        num = target.number
-        label = target.number
+    num = target.sub_numbers.get(sub, target.number) if sub else target.number
+    if target.kind == "eq":
+        label = f"（{num}）"
+    elif target.kind == "app":
+        label = target.label  # 裸字母
+    elif sub:
+        # 子图/子式：按主标签的形态替换编号部分
+        label = target.label.replace(target.number, num) if target.number in target.label else num
     else:
-        num = target.sub_numbers.get(sub, target.number) if sub else target.number
-        label = num.join(["（", "）"]) if target.kind == "eq" and not num.startswith("（") else num
-        if target.kind == "eq":
-            # 子式/整式都用括号形式
-            base = target.label if not sub else "（" + target.sub_numbers[sub] + "）"
-            label = base
-            num = target.sub_numbers.get(sub, target.number) if sub else target.number
+        label = target.label
     try:
         return pat.format(num=num, label=label)
     except KeyError, IndexError:

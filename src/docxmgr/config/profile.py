@@ -101,11 +101,11 @@ PROFILE_SCHEMA = FileSchema(
                 "content_width_mm": Int(50, 300),
                 "table": Table(
                     {
-                        "border_top_pt": Int(1, 12, default=12),  # 单位 1/8 磅：12 = 1.5 pt
-                        "border_header_pt": Int(1, 12, default=6),  # 6 = 0.75 pt
-                        "border_bottom_pt": Int(1, 12, default=12),
+                        "border_top_eighth_pt": Int(1, 12, default=12),  # 单位 1/8 磅：12 = 1.5 pt
+                        "border_header_eighth_pt": Int(1, 12, default=6),  # 6 = 0.75 pt
+                        "border_bottom_eighth_pt": Int(1, 12, default=12),
                         "total_row_keyword": Str(),
-                        "total_row_top_pt": Int(0, 12, default=6),
+                        "total_row_top_eighth_pt": Int(0, 12, default=6),
                         "inner_horizontal_eighth_pt": Int(0, 12, default=0),
                         "inner_vertical_eighth_pt": Int(0, 12, default=0),
                         "cell_inset_pt": Int(0, 12, default=3),
