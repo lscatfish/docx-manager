@@ -69,7 +69,9 @@ REFERENCES_SCHEMA = FileSchema(
                     "authors": ListOf(Str()),
                     "title": Str(),
                     "journal": Str(),
-                    "year": Union((Int(1000, 9999), Str(pattern=re.compile(r"^\d{4}[a-z]?$")))),  # 2023 或 "2023a"
+                    "year": Union(
+                        (Int(1000, 9999), Str(pattern=re.compile(r"^\d{4}[a-z]?$")))
+                    ),  # 2023 或 "2023a"
                     "volume": Union((Int(), Str())),
                     "issue": Union((Int(), Str())),
                     "pages": Str(),
