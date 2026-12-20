@@ -534,3 +534,29 @@ def test_lint_space_unit_follows_profile_for_celsius(tmp_path: Path):
     assert "45 %" not in after and after.count("45%") == 2, after
     assert "25°C" not in after, after
     assert _run(["-C", str(tmp_path), "lint"]) == 0
+
+
+def test_rules_explain_project_override_has_file_and_line(tmp_path: Path, capsys):
+    """ADR 006：三层来源都要精确到 file:line。项目层曾只到文件（profile 层有行号，漏了这层）。"""
+    init_project(tmp_path, title="报告")
+    m = tmp_path / "document.toml"
+    s = m.read_text(encoding="utf-8")
+    assert "[overrides]" in s
+    m.write_text(
+        s.replace(
+            "[overrides]\n",
+            '[overrides]\n[overrides.rules."TEXT/PLACEHOLDER-TEXT"]\nlevel = "warn"\n',
+            1,
+        ),
+        encoding="utf-8",
+    )
+    line = next(
+        i
+        for i, ln in enumerate(m.read_text(encoding="utf-8").splitlines(), 1)
+        if ln.strip() == 'level = "warn"'
+    )
+    assert _run(["-C", str(tmp_path), "rules", "explain", "TEXT/PLACEHOLDER-TEXT"]) == 0
+    out = capsys.readouterr().out
+    assert "生效级别：warn" in out, out  # 项目覆盖压过 profile 的 off
+    assert f"project:{m}:{line}" in out, out
+    assert "核心默认：error" in out, out  # 仍能看到最底层的默认

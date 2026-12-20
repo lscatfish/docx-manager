@@ -335,9 +335,9 @@ def resolve_rules(
         if manifest_overrides:
             entry = manifest_overrides.get(rid)
             if entry is not None and isinstance(entry, dict) and "level" in entry:
-                lvl = _level_of(rid, entry, collector, f"project:{project_file}")
+                lvl = _level_of(rid, entry, collector, _project_origin(project_file, rid))
                 if lvl is not None:
-                    overrides.append((lvl, f"project:{project_file}"))
+                    overrides.append((lvl, _project_origin(project_file, rid)))
                     params.update(entry.get("params", {}))
         try:
             r = resolve_level(rid, overrides)
@@ -381,6 +381,29 @@ def _rule_line(p: Profile, rid: str) -> int | None:
     if header not in p.raw:
         return None
     return find_line(p.raw, Issue(f"rules.{rid}.level", "", key="level", table=f'rules."{rid}"'))
+
+
+def _project_origin(project_file: Path | None, rid: str) -> str:
+    """项目覆盖的来源：``project:<document.toml>:<行>``，与 profile 层一样精确到行（ADR 006）。
+
+    定位 ``[overrides.rules."X/Y"]`` 表头下的 ``level =``。只有文件里真有这个表头才找行号——
+    find_line 找不到表头会回退到文件开头，不能让它乱指。
+    """
+    if project_file is None:
+        return "project:<unknown>"
+    base = f"project:{project_file}"
+    try:
+        raw = read_text(Path(project_file))
+    except OSError:
+        return base
+    header = f'[overrides.rules."{rid}"]'
+    if header not in raw:
+        return base
+    ln = find_line(
+        raw,
+        Issue(f"overrides.rules.{rid}.level", "", key="level", table=f'overrides.rules."{rid}"'),
+    )
+    return f"{base}:{ln}" if ln else base
 
 
 def _level_of(rid: str, entry: object, collector: Collector, origin: str) -> Level | None:
