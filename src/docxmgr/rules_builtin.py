@@ -138,7 +138,8 @@ for rid, title, desc, kw in _rows(
             "MD/LEGACY-EMBED",
             "旧式双括号图片",
             "![[path]] 为旧拼法，应写 ![题注](path)",
-            {"category": "LEGACY", "layer": "project", "fixable": True},
+            # 不可自动修：改写需要题注文字与稳定 ID，二者都无法从路径确定（H8：只做确定性修订）
+            {"category": "LEGACY", "layer": "project", "fixable": False},
         ),
     ]
 ):

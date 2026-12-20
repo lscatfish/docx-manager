@@ -128,9 +128,13 @@ def load_assets(path: Path, collector: Collector) -> AssetsManifest | None:
     issues = ASSETS_SCHEMA.validate(data)
     if issues:
         collector.extend(issue_diagnostics(issues, text=read_text(path), file=str(path)))
+    assets = data.get("assets", [])
+    if not isinstance(assets, list) or not all(isinstance(e, dict) and "id" in e for e in assets):
+        # schema 已报 CFG/SCHEMA；这里不再往下解，避免把格式错误变成内部错误（退出 5）
+        return AssetsManifest(path=path)
     am = AssetsManifest(path=path)
     seen_ids: set[str] = set()
-    for i, e in enumerate(data.get("assets", [])):
+    for i, e in enumerate(assets):
         a = AssetEntry(
             **{k: e.get(k) for k in AssetEntry.__dataclass_fields__ if k != "id"} | {"id": e["id"]}
         )
@@ -168,8 +172,14 @@ def load_references(path: Path, collector: Collector) -> References | None:
     issues = REFERENCES_SCHEMA.validate(data)
     if issues:
         collector.extend(issue_diagnostics(issues, text=read_text(path), file=str(path)))
+    refs_list = data.get("references", [])
+    if not isinstance(refs_list, list) or not all(
+        isinstance(e, dict) and "key" in e and "type" in e for e in refs_list
+    ):
+        # schema 已报 CFG/SCHEMA；不再往下解，避免 KeyError 变成内部错误（退出 5）
+        return References(path=path)
     refs = References(path=path)
-    for i, e in enumerate(data.get("references", [])):
+    for i, e in enumerate(refs_list):
         r = Reference(
             key=e["key"],
             type=e["type"],

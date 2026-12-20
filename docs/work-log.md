@@ -5,6 +5,46 @@
 
 ---
 
+## 2026-12-20 21:05 — 阶段 3：`docxmgr verify` 三级验收落地；verify 在"已核对"产物上抓出 4 个渲染器真缺陷
+
+**提交**：`40c2f62`（\tag 修复）→ `a0d66e5`（verify + 4 个渲染器修复 + 文档定稿）。**137 测试全绿（普通）+ 4 word 标记，ruff 干净。两样例三级 verify 均 0 error。**
+
+**`docxmgr verify`（`src/docxmgr/verify.py` + `commands/verify.py`，ADR 005）**
+
+- 三级分开报告、不互相替代；报告始终有"未验证项"栏；`--require LEVEL[:BACKEND]`（`pdf:word` 通过、`pdf:libreoffice` 对 Word 产物正确失败）；`--build --pdf` 先构建；`--levels` 拼错退出 3。
+- DOCX 级 19 条规则；PDF 级 4 条（页数/空白页/孤标题/字体回退）。
+- 写 verify 时踩到并纠正的 4 个"想当然"（都是靠实跑产物发现的）：
+
+| 想当然 | 实际 | 处理 |
+|---|---|---|
+| profile `[styles]` 的值能直接和 `styleId` 比 | 值是显示名 `Heading 1`，`w:name` 是小写 `heading 1`，`styleId` 是 `Heading1` | 按 `w:name` 不区分大小写比 |
+| 三线表线宽在 `tblBorders` | 表级全 `nil`，线宽在**单元格** `tcBorders` | 读首行 top/bottom、末行 bottom |
+| `<w:ins` 计数 = 修订数 | `<w:insideH>` 也匹配；真实计数 23 全是边框 | 精确匹配 `<w:ins[\s>]` |
+| OMML 数 = `Equation` 块数 | 行内 `$…$`、表格单元格、引用块里的都是 OMML；子式按行 | `_inlines_of` + `sub` 按行数 |
+
+**verify 第一次跑就在"已通过 Word 渲染核对"的产物上抓出 4 个真缺陷（全部有回归测试）**
+
+| 缺陷 | 根因 | 修法 |
+|---|---|---|
+| 关键词段落用直接格式 `w:b` | 源稿 `**关键词**：…` 是 `Emph`，`Emph` 无 `.text`，`join` 漏掉"关键词" → 没识别成 keywords 段 | `model.plain_text()` 递归展开 |
+| 引用上标 `[1]` 写直接 `vertAlign` | 渲染器 `r.font.superscript = True` | Citation **字符样式**：两 profile 加 `"citation" = "Citation"`；四套 `base.toml` 加 `type="character" superscript=true`；template spec 加 `superscript` 键；模板重建 + 清单 hash 更新 |
+| 引用块 `> …` 里的行内内容从不检查 | `_inlines_of` 漏了 `Quote` | 补上；`OMML-COUNT` 立刻从 12≠11 变相等 |
+| `.docx` 里 TOC 仍是占位 | Word COM 只在内存更新域 | **决定不写回**（见下） |
+
+**决策：不把 Word 刷新后的域写回 `.docx`**（`backend.py` 注释留档）。试过 `SaveAs2`：Word 会重写整个 `styles.xml`——`styleId` 变 `a1/14/21`、样式名本地化为"书目1"、删掉未用的 `TOC 2/3/Bibliography`、插空段，verify 立刻报 7 条。这正是 ADR 007 §2.4 说的"Word 重写 XML"的有损面。`.docx` 保留 python-docx 写出的干净 OOXML；目录在 Word 打开后 F9 刷新；`DOCX/TOC-FIELD` 对占位只记 **info**（PDF 已由后端刷新）。代价：交付 `.docx` 前需 F9——已写进规则 suggestion。
+
+**lint `--fix` 补缺**（子代理实测）：`\tag` 一处都删不掉——`$$` 行在 FIXES 之前就被跳过，FIXES 里那条是死代码，而规则标 fixable。修：`_strip_tag` 在三种 `$$` 形态删；词法只在 `$$` 块内报（行内 `$…$` 是非法 LaTeX、代码块是文本）→ **lint 报的位置 = `--fix` 能修的位置**。
+
+**规则登记**：`DOCX/DIRECT-FORMAT` 新登记；20 条 planned→active（共 93）。`test_rule_registry_integrity` 在本轮又抓到 2 次（`PDF/NOT-VERIFIED`、`DOCX/DIRECT-FORMAT`）。
+
+**子代理 s2-cli-docs 定稿**（已随 `a0d66e5` 入库）：cli.md 新增第 9 节 lint、第 10 节 build、第 13 节已知限制；退出码 4 可返回；6.3 来源层 file:line。它累计抓到 9 个缺陷（全部修）。
+
+**遗留（子代理报告，待办）**：① `rules list` 标 fix 的 12 条里 `--fix` 只实现 8 条（`MD/BOM`、`MD/LEGACY-EMBED`、`MD/TAB`、`TEXT/SPACE-ZH-EN` 未做）——下一步补齐或把 4 条改 `fixable=False`；② `lint` 在项目配置有 error 时退出 1 而 `build` 是 3，`--fix` 恒退出 0——待统一；③ `MATH/NO-BACKEND` 诊断多数无位置；④ cli.md 需再同步 verify 一节与规则数。
+
+**下一步**：派子代理写 cli.md verify 一节 + 同步规则数；补 4 条 fix；阶段 2/3 收口报告与 tag。
+
+---
+
 ## 2026-12-20 20:40 — 阶段 3 开工：`docxmgr lint` 落地（127 测试）；子代理第三轮抓到 4 个 lint 缺陷（已修）
 
 **提交**：`3ab79b2`（规则登记补齐 + 第二轮 CLI 缺陷）→ `d614db5`（word 标记真实渲染测试 + build 修复）→ `e73fab9`（lint）。**127 测试全绿（普通 119 + lint 8），ruff 干净。**

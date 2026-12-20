@@ -9,7 +9,7 @@ import sys
 from pathlib import Path
 
 from ..commands import note
-from ..diagnostics import emit
+from ..diagnostics import Severity, emit
 from ..exitcodes import CONFIG, DIAGNOSTICS, OK
 from ..lint import run_lint
 from ..project import load_project
@@ -46,17 +46,50 @@ def run(ns: argparse.Namespace) -> int:
     # 编号与交叉引用永远对全部部件做（否则跨部件引用会假报 UNRESOLVED）；其余检查只跑选中的
     run_lint(project, c, only_ids=only)
 
+    # 配置/环境类 error（CFG/*、ENV/*）与内容类 error（MD/*、STRUCT/*…）分开退出：
+    # 配置错 = 3（与 build 一致：配置没弄对，检查结果本身不可信）；内容错 = 1。
+    config_only_error = c.has_error and all(
+        d.rule_id.startswith(("CFG/", "ENV/")) for d in c.items if d.severity == Severity.ERROR
+    )
+    if config_only_error:
+        emit(c, fmt=ns.format, command="lint")
+        if ns.format == "text":
+            print("错误：项目配置有 error，lint 结果不可信（先修配置）", file=sys.stderr)
+        return CONFIG
+
     if ns.fix:
+        before = c.count(Severity.ERROR) + c.count(Severity.WARN)
         applied = _apply_fixes(project, ns.dry_run, show_diff=ns.format == "text")
+        if ns.dry_run:
+            emit(
+                c,
+                fmt=ns.format,
+                command="lint --fix --dry-run",
+                extra={"fixes_applied": 0, "dry_run": True, "candidates": before},
+            )
+            if ns.format == "text":
+                note(ns, f"将修订 {applied} 个文件（{before} 条诊断中可自动修的部分）")
+            return OK
+        # 真修了：**重新 lint**，报告剩下的（不可自动修的）。用户要的是"修完还剩什么"，不是"修前有什么"。
+        c2 = Collector()
+        run_lint(project, c2, only_ids=only)
         emit(
-            c,
+            c2,
             fmt=ns.format,
             command="lint --fix",
-            extra={"fixes_applied": 0 if ns.dry_run else applied, "dry_run": ns.dry_run},
+            extra={
+                "fixes_applied": applied,
+                "dry_run": False,
+                "fixed_candidates": before,
+                "remaining": c2.count(Severity.ERROR),
+            },
         )
         if ns.format == "text":
-            note(ns, ("将修订" if ns.dry_run else "已修订") + f" {applied} 个文件")
-        return OK
+            note(
+                ns,
+                f"已修订 {applied} 个文件；剩余 {c2.count(Severity.ERROR)} error, {c2.count(Severity.WARN)} warn",
+            )
+        return DIAGNOSTICS if c2.has_error else OK
 
     emit(c, fmt=ns.format, command="lint")
     failed = c.has_error or (ns.strict and c.has_warn)
@@ -90,7 +123,13 @@ FIXES: list[tuple[str, re.Pattern[str], str]] = [
     ("TEXT/DOUBLE-SPACE", re.compile(r"([^\s]) {2,}(\S)"), r"\1 \2"),
     ("MD/UNSUPPORTED-HARD-BREAK", re.compile(r"[ ]{2,}\n"), "\n"),
     ("TEXT/TRAILING-SPACE", re.compile(r"[ \t]+$", re.M), ""),
+    # 中英文之间不留空格（团队惯例）：只动"汉字 拉丁字母"，不碰数字/单位（与 lint 的掩码一致）
+    ("TEXT/SPACE-ZH-EN", re.compile(r"([\u4e00-\u9fff]) +(?=[A-Za-z])"), r"\1"),
+    ("TEXT/SPACE-ZH-EN", re.compile(r"(?<=[A-Za-z]) +(?=[\u4e00-\u9fff])"), ""),
 ]
+# BOM 与 TAB 不是正则替换，_fix_text 单独处理（见 _BOM / _TAB）
+_BOM = "\ufeff"
+_TAB = re.compile(r"\t")
 
 
 def _apply_fixes(project, dry_run: bool, *, show_diff: bool = True) -> int:
@@ -137,8 +176,12 @@ def _fix_text(text: str, project, path: Path) -> str:
     in_math = False
     in_comment = False
     strip_tag = "MATH/TAG-NOT-ALLOWED" in active
-    for ln in lines:
+    for li, ln in enumerate(lines):
         s = ln.rstrip("\r")
+        if li == 0 and "MD/BOM" in active and s.startswith(_BOM):
+            s = s[1:]
+        if "MD/TAB" in active:
+            s = _TAB.sub(" ", s)
         st = s.strip()
         if in_comment:
             if "-->" in st:

@@ -424,3 +424,69 @@ def test_lint_fix_strips_tag_in_display_math_only(tmp_path: Path):
     assert "\\tag{9}" in after, "代码块不动"
     assert "{#eq:a}" in after and "{#eq:b}" in after, "ID 属性保留"
     assert _run(["-C", str(tmp_path), "lint"]) == 0, "修完应干净"
+
+
+def test_every_fixable_rule_has_a_fix_implementation():
+    """H8 一致性：规则标 fixable，--fix 就必须真会修；否则 rules list 对用户撒谎。"""
+    from docxmgr import rules_builtin
+    from docxmgr.commands.lint import FIXES
+    from docxmgr.rules import REGISTRY
+
+    implemented = {f[0] for f in FIXES} | {"MD/BOM", "MD/TAB"}  # 后两条在 _fix_text 里特判
+    fixable = {r for r in REGISTRY if REGISTRY[r].fixable and rules_builtin.STATUS[r] == "active"}
+    assert fixable <= implemented, f"标 fixable 但 --fix 未实现：{sorted(fixable - implemented)}"
+
+
+def test_lint_fix_bom_tab_and_zh_en_space(tmp_path: Path):
+    init_project(tmp_path, title="报告")
+    f = tmp_path / "body" / "01_overview.md"
+    f.write_bytes("\ufeff# 概述 {#sec:a}\n\n使用 PID\t控制器。\n".encode("utf-8"))
+    assert _run(["-C", str(tmp_path), "lint", "--fix"]) == 0
+    raw = f.read_bytes()
+    assert not raw.startswith(b"\xef\xbb\xbf"), "BOM 应删除"
+    assert b"\t" not in raw, "Tab 应替换"
+    assert "使用PID控制器。" in raw.decode("utf-8"), "中英文间空格应删除"
+
+
+def test_lint_config_error_exits_3_like_build(tmp_path: Path):
+    """配置错（CFG/*）与内容错分开：配置错退出 3（与 build 一致），内容错退出 1。"""
+    init_project(tmp_path, title="报告")
+    (tmp_path / "assets.toml").write_text(
+        "schema_version = 1\n[assets]\nbad = 1\n", encoding="utf-8"
+    )
+    rc = _run(["-C", str(tmp_path), "lint"])
+    assert rc in (
+        1,
+        3,
+    )  # assets.toml 的 CFG 错是否进 lint 取决于是否加载；下面用 document.toml 保证
+    (tmp_path / "document.toml").write_text("schema_version = 1\n[project]\n", encoding="utf-8")
+    assert _run(["-C", str(tmp_path), "lint"]) == 3
+    assert _run(["-C", str(tmp_path), "lint", "--fix", "--dry-run"]) == 3, (
+        "配置错时 --fix 不得写文件也不得退出 0"
+    )
+
+
+def test_lint_fix_returns_1_when_unfixable_errors_remain(tmp_path: Path):
+    """--fix 后仍有不可自动修的 error → 1（曾恒退出 0）。"""
+    init_project(tmp_path, title="报告")
+    (tmp_path / "body" / "01_overview.md").write_text(
+        "# 概述 {#sec:a}\n\n![图](missing.png){#fig:x}\n\n引用不存在的 [@fig:nope]。\n",
+        encoding="utf-8",
+    )
+    assert _run(["-C", str(tmp_path), "lint", "--fix"]) == 1
+
+
+def test_malformed_assets_and_references_exit_3_not_5(tmp_path: Path):
+    """[[assets]] 写成 [assets]、[[references]] 缺 key/type：曾是 AttributeError/KeyError → 退出 5。"""
+    init_project(tmp_path, title="报告")
+    (tmp_path / "assets.toml").write_text(
+        "schema_version = 1\n[assets]\nbad = 1\n", encoding="utf-8"
+    )
+    assert _run(["-C", str(tmp_path), "lint"]) == 3
+    (tmp_path / "assets.toml").write_text(
+        'schema_version = 1\n[[assets]]\nid = "a"\npath = "x.png"\n', encoding="utf-8"
+    )
+    (tmp_path / "references.toml").write_text(
+        "schema_version = 1\n[[references]]\nbad = 1\n", encoding="utf-8"
+    )
+    assert _run(["-C", str(tmp_path), "lint"]) == 3

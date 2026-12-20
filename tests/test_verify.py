@@ -87,7 +87,7 @@ def test_verify_docx_citation_uses_character_style_not_direct_format(built_examp
 
 def test_verify_docx_keyword_paragraph_uses_style(built_examples):
     """**关键词**：… 段应落 Keywords 样式（曾因 Emph 无 .text 而漏判，变成直接格式 w:b）。"""
-    root, docx_path = built_examples["acceptance-report"]
+    _, docx_path = built_examples["acceptance-report"]
     import docx as docx_mod
 
     d = docx_mod.Document(str(docx_path))
