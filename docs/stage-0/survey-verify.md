@@ -412,7 +412,7 @@ def check(self, key, ok, where, page=None):
 
 观察：
 
-- `VQ` 只在初始提交和次日的格式化提交里出现过，**自 2026-12-14 起再无改动**。`VM` 最后一次实质改动是 `cfd869aaa`。`V` 同 `VQ`。
+- `VQ` 只在初始提交和同一天的格式化提交里出现过，**自 2026-12-14 起再无改动**。`VM` 最后一次实质改动是 `cfd869aaa`。`V` 同 `VQ`。
 - `VR`（verify/README.md）只在初始提交里出现，**从未更新**：所以它还写着 `db_fields_check.md`（VR:18），也没提 test_page_audit.py。
 - PA 的行数轨迹：576 → 811 → 847 → 854 → 906 → 922 → 1020 → 1066 → 1117 → 1130。一周内翻倍，主要来自 `004a93ed0`（+133）和 `2ddb54c1a` 的重排（+396/−161）。
 - 4 个 fix 提交的正文都写了"原因"和"修改逻辑"两段，是提炼缺陷的第一手材料。
@@ -453,7 +453,7 @@ def check(self, key, ok, where, page=None):
 
 ### 5.4 关于 chore 提交
 
-5 个 chore（2ddb54c1a、49dbeda4f、3e0c4c76e、44d37d985、fc58ac5da）对 `tools/report/verify` 的改动，我用"去空白、去尾逗号后逐字符比较"加 word-diff 核对过：差异只有换行重排、运算符两侧加空格、加括号、单引号改双引号、import 排序、`.121` 改成 `0.121`、去掉多余分号，**没有逻辑改动**。唯一的例外在 build 侧：`49dbeda4f` 把 `docx_math.py` 的 `except (ValueError, etree.LxmlError):` 改成了 `except ValueError, etree.LxmlError:`（现 docx_math.py:61），见 §8 第 1 条。
+5 个 chore（2ddb54c1a、49dbeda4f、3e0c4c76e、44d37d985、fc58ac5da）对 `tools/report/verify` 的改动，我用"去空白、去尾逗号、统一引号、去括号后逐字符比较"核对过，残差再单独确认：差异只有换行重排、运算符两侧加空格、加括号、单引号改双引号、去掉多余分号、import 排序（`3e0c4c76e`、`44d37d985` 的 test_page_audit.py，import 行集合相同）、数字字面量补前导零（`2ddb54c1a` 的 page_audit.py，`.121` 改成 `0.121`、`.05` 改成 `0.05`，补零后逐字等价），**verify 目录内没有逻辑改动**。唯一的例外在 build 侧：`49dbeda4f` 把 `docx_math.py` 的 `except (ValueError, etree.LxmlError):` 改成了 `except ValueError, etree.LxmlError:`（现 docx_math.py:61），见 §8 第 1 条。
 
 ---
 
@@ -567,7 +567,7 @@ def check(self, key, ok, where, page=None):
 6. **"正文文本上下标"的实际范围**：VM:51 取的是整篇 `Range().Text`，VM:82 在其上跑 `plain_scripts`，但输出标签写的是"正文非公式区"。公式文字是否也在其中，我没验证。
 7. **引号有三套逻辑**：VQ 的全局计数与"直引号包中文"只扫 `d.paragraphs`，不含表格（VQ:19, 55）；VQ 的配对统计含表格（VQ:86-90）；PA 另有逐段栈配对（PA:189-200）。三者结论可能不一致。
 8. **`^^ ` 前缀的来源与去向**：PA 的 `LABEL` 接受可选的 `^^ `（PA:59），PA:547 把它当作题注标志；源稿正文里有 38 处表题行以它开头（grep `Materials/正文/*.md`）。但 VS 的 `CAPTION`（VS:15）不接受这个前缀，`tools/report` 其他代码也没提到它。构建后的 DOCX 里是否保留该前缀，要由 survey-build 确认。
-9. **规则语义在 4 天内反转**（§5.3），而验收报告不记录规则集版本。
+9. **规则语义在一周内反转**（§5.3），而验收报告不记录规则集版本。
 10. **`audit_report.md` 是人工与机器混合编辑的文件**：PA:1054-1058 靠正则删除自己的两节和一句固定文案，非原子写，没有并发保护。
 11. **`DispatchEx("Word.Application")` 是否必然独立于用户正在用的 Word**：未验证。若它附着到已有实例，`DisplayAlerts = 0` 和 `Quit()` 会波及用户的窗口。docx-manager 的 Word 后端要加防护。
 12. **PDF 后端的能力**：PA 依赖 pymupdf 的 `get_drawings`、`cluster_drawings`、`find_tables(vertical_lines=…)`。`docs/stage-0/README.md` §5 记录的 PDF 检查依赖是 pdfplumber 加 pypdf，这几项能力是否有着落需要核对。

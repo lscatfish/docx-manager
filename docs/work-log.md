@@ -5,6 +5,30 @@
 
 ---
 
+## 2026-12-20 18:58 — survey-assets、survey-verify 回收并抽查通过
+
+**抽查**：`.gitignore:149`（`Materials/**`）、`:167-170`（png/svg/jpg 全局忽略）、`交付/DOCX版本管理/README.md:3,15-18`、`page_audit.py:44-56`（只读打开导出 PDF）、`:547`（题注只查已居中/`^^ `）、`:513`（正文缩进只查 12 磅段）——与两份 survey 一致。证据行 E16–E19、E22–E23 已写入 stage-0 README。
+
+**survey-assets 要点（941 行）**
+
+- **LFS 现状 = 零**：Materials 整体被 gitignore，图片/交付既不在 Git 也不在 LFS；1118 个被查文件 0 指针。→ 阶段 4 的 LFS 方案是从零建立，不是迁移。
+- 图片 218 文件 63 MB；7 组字节级重复、45 组同名变体、三套图号并存；`架构图_png/` 是 4× 可再生缓存；SVG 无脚本/外链脚本/foreignObject，但 52 份含中文活文本、10 份 DOCTYPE、1 份外链 CSS 无 viewBox、4 份位图套壳、4 处扩展名与魔数不符。**许可记录为 0**。
+- 版本管理 README 已有"保留原件/哈希去重/三方核对/旧稿不删除/CSV 索引"规则，并存在 `v112_来稿修订核对/修订逐项核对.json`（**阶段 5 要看它的结构**，用户工作流已有逐项核对记录）。
+- v54/v75/v79 顶层"正式合成稿"实为 WPS 另存；v79 原始生成物已丢失（三方核对时 A 侧需降级）；v49–v65 docx 内部时间戳冻结。
+- 阶段 5 样本：v79×2（ins 102/134，del 20/28，少量 rPr/pPrChange）、v104 电控（20 批注，ins21/del39）、v104 队友（8 批注）、v105 机构（2 批注）。9 份来稿修订只有 ins/del；批注锚点完整；WPS 往返重压缩媒体 + `w:hyperlink`→`HYPERLINK` 域；作者信息在 4 处 → 回收产物需脱敏选项。
+- 资源清单字段建议（§9.2）很完整，阶段 4 直接采用其 A–F 组。
+
+**survey-verify 要点（581 行）**
+
+- 65 个规则键；无"后端缺失/未验"退出码（后端缺失被当成执行异常 1）。
+- 分页：Word 只读打开 → `Repaginate` → 导出 PDF → pymupdf 读**页脚文字**作实际页码；目录页码 = DOCX 目录文字 vs PDF 页脚（验收不更新域，目录未刷新会在"目录页码"暴露）。
+- pymupdf 专有 API：`get_drawings/cluster_drawings/find_tables`（表线、图位）；换 pdfplumber 时阶段 3 要核对等价能力（pdfplumber 有 `.lines/.rects/.find_tables()`）。
+- 盲区最重要的一类是"**合规才检查**"的选择器（题注只查已居中、正文只查 12 磅、目录只查 `toc ` 样式名、空段只认 400 twips、上标只认直接格式）→ 新验收按**语义样式/角色**选择，而不是按"碰巧合规的格式"。
+- 17 条曾修缺陷 + 5 条语义反转 → 规则带 ID/版本；验收记录规则集版本。
+- `report_source.py` 本地改动仅 `WORD_SVG` 一行换两行（19→20 项）。`docx_math.py:61` 被自动格式化改成 PEP 758 去括号写法（仅 Py≥3.14 合法）→ 我的 ruff `target-version = py314` 不会误升语法，但要留意格式化工具与最低版本的匹配。
+
+---
+
 ## 2026-12-20 18:38 — survey-specs 回收并抽查通过
 
 `docs/stage-0/survey-specs.md`（600 行，SPEC-001～160 规则草表，冲突 C-01～C-20，过期 S-01～06，疑点 Q-01～16）。抽查 page_audit.py:258、报告用语规范.md:186、参考文献清单.md:108 三处与 survey 一致。
