@@ -192,6 +192,7 @@ class Profile:
     data: dict = field(default_factory=dict)
     chain: list[str] = field(default_factory=list)  # 继承链（内层在外）
     raw: str = ""  # 原始 TOML 文本，供规则来源定位到行（ADR 006：origin 精确到 file:line）
+    parent: Profile | None = None  # extends 的父 profile；继承来的规则报到父的位置
 
     @property
     def id(self) -> str:
@@ -283,6 +284,7 @@ def load_profile(
     if extends:
         parent = load_profile(name=extends, path=None, collector=collector, base_dir=base_dir)
         if parent is not None:
+            p.parent = parent
             p.data = _deep_merge(parent.data, p.data)
             p.chain = [*parent.chain, extends]
     if expected_version and p.data.get("profile", {}).get("version") != expected_version:
@@ -357,13 +359,28 @@ def _origin(p: Profile, rid: str | None = None) -> str:
     """ADR 006：来源层精确到 file:line（能定位时）。
 
     内置：``profile:<builtin:zh-technical-report.toml>:78``；文件：``profile:/path/x.toml:12``。
+    本文件没写的规则（经 extends 继承）报到**父** profile 的位置，不能落回本文件开头乱指。
     """
-    base = f"profile:{p.path}" if p.path else f"profile:<builtin:{p.name}.toml>"
-    if rid and p.raw:
-        ln = find_line(p.raw, Issue(f"rules.{rid}.level", "", key="level", table=f'rules."{rid}"'))
-        if ln:
-            return f"{base}:{ln}"
-    return base
+    if rid:
+        cur: Profile | None = p
+        while cur is not None:
+            ln = _rule_line(cur, rid)
+            if ln is not None:
+                base = f"profile:{cur.path}" if cur.path else f"profile:<builtin:{cur.name}.toml>"
+                return f"{base}:{ln}"
+            cur = cur.parent
+    return f"profile:{p.path}" if p.path else f"profile:<builtin:{p.name}.toml>"
+
+
+def _rule_line(p: Profile, rid: str) -> int | None:
+    """本 profile 文件里是否**自己**定义了该规则；是则返回行号，否则 None。"""
+    if not p.raw or rid not in p.data.get("rules", {}):
+        return None
+    # 只有文件里真的有 [rules."X/Y"] 表头才算自己定义（避免 find_line 的开头回退）
+    header = f'[rules."{rid}"]'
+    if header not in p.raw:
+        return None
+    return find_line(p.raw, Issue(f"rules.{rid}.level", "", key="level", table=f'rules."{rid}"'))
 
 
 def _level_of(rid: str, entry: object, collector: Collector, origin: str) -> Level | None:

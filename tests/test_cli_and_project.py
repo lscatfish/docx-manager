@@ -312,3 +312,97 @@ def test_build_json_output_has_output_and_pages(tmp_path: Path, capsys):
     assert _run(["--format", "json", "-C", str(tmp_path), "build", "-o", str(out)]) == 0
     data = json.loads(capsys.readouterr().out)
     assert data["output"].endswith(".docx") and data["pdf"] is None
+
+
+# ---------- lint --fix（H8：先给 diff，只做确定性修订）----------
+
+
+def test_lint_fix_dry_run_shows_diff_and_does_not_write(tmp_path: Path, capsys):
+    init_project(tmp_path, title="报告")
+    f = tmp_path / "body" / "01_overview.md"
+    f.write_text(
+        '# 概述 {#sec:a}\n\n# 3 手写编号 {#sec:b}\n\n他说"直引号"。中文,半角.\n\n行尾空格  \n',
+        encoding="utf-8",
+    )
+    before = f.read_text(encoding="utf-8")
+    rc = _run(["-C", str(tmp_path), "lint", "--fix", "--dry-run"])
+    out = capsys.readouterr().out
+    assert rc == 0
+    assert "-# 3 手写编号" in out and "+# 手写编号" in out
+    assert "“直引号”" in out
+    assert f.read_text(encoding="utf-8") == before, "dry-run 不得改文件"
+
+
+def test_lint_fix_applies_only_deterministic_fixes(tmp_path: Path):
+    init_project(tmp_path, title="报告")
+    f = tmp_path / "body" / "01_overview.md"
+    f.write_text(
+        '# 概述 {#sec:a}\n\n# 3 手写编号 {#sec:b}\n\n他说"直引号"。中文,半角.\n\n行尾空格  \n\n```\n# 9 代码里不改\n他说"也不改"\n```\n\n$\\tag{1}$ 公式不动。\n\n[链接](https://x.y/a,b) 不动。\n',
+        encoding="utf-8",
+    )
+    assert _run(["-C", str(tmp_path), "lint", "--fix"]) == 0
+    after = f.read_text(encoding="utf-8")
+    assert "# 手写编号 {#sec:b}" in after
+    assert "“直引号”。中文，半角。" in after
+    assert "行尾空格\n" in after
+    assert '# 9 代码里不改\n他说"也不改"' in after, "代码块内不改"
+    assert "$\\tag{1}$" in after, "公式不动"
+    assert "[链接](https://x.y/a,b) 不动" in after, "链接目标不动"
+
+
+def test_lint_reports_then_clean_after_fix(tmp_path: Path, capsys):
+    init_project(tmp_path, title="报告")
+    f = tmp_path / "body" / "01_overview.md"
+    f.write_text("# 概述 {#sec:a}\n\n# 3 手写 {#sec:b}\n", encoding="utf-8")
+    assert _run(["-C", str(tmp_path), "lint"]) == 1
+    assert "MD/HEADING-NUMBER-HANDWRITTEN" in capsys.readouterr().out
+    assert _run(["-C", str(tmp_path), "lint", "--fix"]) == 0
+    assert _run(["-C", str(tmp_path), "lint"]) == 0
+
+
+def test_lint_strict_fails_on_warn(tmp_path: Path):
+    init_project(tmp_path, title="报告")
+    f = tmp_path / "body" / "01_overview.md"
+    f.write_text("# 概述 {#sec:a}\n\n正文  有连续空格。\n", encoding="utf-8")
+    assert _run(["-C", str(tmp_path), "lint"]) == 0
+    assert _run(["-C", str(tmp_path), "lint", "--strict"]) == 1
+
+
+def test_lint_part_filter(tmp_path: Path, capsys):
+    init_project(tmp_path, title="报告")
+    assert _run(["-C", str(tmp_path), "lint", "--part", "ch-overview"]) == 0
+    assert _run(["-C", str(tmp_path), "lint", "--part", "nope"]) == 3
+
+
+def test_lint_fix_leaves_single_line_comment_and_inline_math(tmp_path: Path):
+    """子代理实测：单行 <!-- --> 注释与行内 $…$ 曾被 --fix 改动。"""
+    init_project(tmp_path, title="报告")
+    f = tmp_path / "body" / "01_overview.md"
+    f.write_text(
+        '# 概述 {#sec:a}\n\n<!-- 提示："不改" -->\n\n行内 $\\tag{1}$ 不动。\n', encoding="utf-8"
+    )
+    before = f.read_text(encoding="utf-8")
+    assert _run(["-C", str(tmp_path), "lint", "--fix"]) == 0
+    assert f.read_text(encoding="utf-8") == before
+
+
+def test_lint_fix_json_output_is_pure_json(tmp_path: Path, capsys):
+    import json
+
+    init_project(tmp_path, title="报告")
+    (tmp_path / "body" / "01_overview.md").write_text(
+        "# 概述 {#sec:a}\n\n# 3 手写 {#sec:b}\n", encoding="utf-8"
+    )
+    assert _run(["--format", "json", "-C", str(tmp_path), "lint", "--fix", "--dry-run"]) == 0
+    json.loads(capsys.readouterr().out)  # 不得混入 diff 文本
+
+
+def test_lint_part_does_not_false_report_cross_part_xref(tmp_path: Path):
+    """子代理实测：--part 只给编号器选中部件，跨部件引用曾假报 UNRESOLVED。"""
+    init_project(tmp_path, title="报告")
+    # 在附录部件里放一个 ID，正文引用它；只 lint 正文部件
+    (tmp_path / "appendix" / "a_checklist.md").write_text("# 附录 {#app:x}\n", encoding="utf-8")
+    (tmp_path / "body" / "01_overview.md").write_text(
+        "# 概述 {#sec:a}\n\n见[@app:x]。\n", encoding="utf-8"
+    )
+    assert _run(["-C", str(tmp_path), "lint", "--part", "ch-overview"]) == 0

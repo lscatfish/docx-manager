@@ -1,12 +1,16 @@
 # docxmgr 命令行参考
 
-> **状态：阶段 1。** `init` / `profile` / `rules` / `template` / `schema` 已实现；
-> `lint` / `build` / `verify` / `assets` / `review` / `versions` 目前是**占位**——只打印一行提示并返回 0，
-> 将在后续阶段实现，届时同步更新本文（见[第 9 节](#9-占位命令)）。
+> **状态：阶段 2 进行中。** `init` / `profile` / `rules` / `template` / `schema` / `lint` / `build` 已实现；
+> `verify` / `assets` / `review` / `versions` 目前是**占位**——只打印一行提示并返回 0，
+> 将在后续阶段实现，届时同步更新本文（见[第 11 节](#11-占位命令)）。
 >
 > 本文的每条命令、参数和示例输出都与代码逐条对账：`docx-manager 0.1.0`，2026-12-20。
-> 规则目录与退出码总表见 [error-codes.md](error-codes.md)，设计依据见 [decisions/](decisions/)，
-> 持续集成见 [`.github/workflows/ci.yml`](../.github/workflows/ci.yml)。
+> 规则目录与退出码总表见 [error-codes.md](error-codes.md)，持续集成见
+> [`.github/workflows/ci.yml`](../.github/workflows/ci.yml)。设计依据见 [decisions/](decisions/)：
+> [ADR 004](decisions/004-DOCX渲染策略.md) 排版基准模板、
+> [ADR 005](decisions/005-三级验收与后端标注.md) 三级验收与渲染后端标注、
+> [ADR 006](decisions/006-配置与诊断模型.md) 配置与诊断模型（规则 ID、退出码、来源层）、
+> [ADR 007](decisions/007-来稿回收三通道.md) Word 来稿回收的文本 / 格式 / 图片三通道。
 
 ## 1. 概述
 
@@ -17,12 +21,12 @@
 | 命令 | 作用 | 状态 |
 |---|---|---|
 | [`init`](#4-docxmgr-init初始化项目) | 初始化新项目：骨架 + 基准模板 + `document.toml` | 已实现 |
-| [`lint`](#9-占位命令) | 源稿级检查（只报告，不改字） | 占位，阶段 3 |
-| [`build`](#9-占位命令) | Markdown → DOCX（可选 PDF） | 占位，阶段 2 |
-| [`verify`](#9-占位命令) | 源稿 / DOCX / PDF 三级验收 | 占位，阶段 3 |
-| [`assets`](#9-占位命令) | 资源清单：list / check / deps | 占位，阶段 4 |
-| [`review`](#9-占位命令) | 审阅稿导出与来稿回收 | 占位，阶段 5 |
-| [`versions`](#9-占位命令) | 版本索引 | 占位，阶段 5 |
+| [`lint`](#9-docxmgr-lint源稿级检查) | 源稿级检查（默认只报告；`--fix` 做确定性修订） | 已实现 |
+| [`build`](#10-docxmgr-build构建-docx-与-pdf) | Markdown → DOCX（可选 PDF） | 已实现 |
+| [`verify`](#11-占位命令) | 源稿 / DOCX / PDF 三级验收 | 占位，阶段 3 |
+| [`assets`](#11-占位命令) | 资源清单：list / check / deps | 占位，阶段 4 |
+| [`review`](#11-占位命令) | 审阅稿导出与来稿回收 | 占位，阶段 5 |
+| [`versions`](#11-占位命令) | 版本索引 | 占位，阶段 5 |
 | [`profile`](#5-docxmgr-profile查看规范包) | 查看规范包：list / show / diff | 已实现 |
 | [`rules`](#6-docxmgr-rules规则目录) | 规则目录：list / describe / explain / export | 已实现 |
 | [`template`](#7-docxmgr-template排版基准模板) | 排版基准模板：build / check / measure / show | 已实现 |
@@ -37,7 +41,8 @@ docxmgr [全局选项] COMMAND [ACTION] [参数]
 - **全局选项写在 COMMAND 之前。** argparse 不会把子命令后面的选项当成全局选项：
   `docxmgr rules explain TEXT/DASH --format json` 报 `unrecognized arguments` 并以 2 退出，
   必须写成 `docxmgr --format json rules explain TEXT/DASH`。
-- 需要项目上下文的命令（`rules explain`、`template check`、`profile show` 的项目模式、全部占位命令）
+- 需要项目上下文的命令（`rules explain`、`template check`、`profile show` 的项目模式、`lint`、`build`、
+  全部占位命令）
   用 `-C DIR` 指定项目目录；不指定时从当前目录**向上**查找清单文件，所以在项目的子目录里运行也可以。
   清单文件名是 `document.toml`（也接受 `docxmgr.toml`）。
 - `profile` / `rules` / `template` / `schema` 必须带 ACTION，否则以 2 退出。
@@ -45,13 +50,13 @@ docxmgr [全局选项] COMMAND [ACTION] [参数]
 
 ## 2. 退出码
 
-| 码 | 常量 | 含义 | 阶段 1 的典型情形 |
+| 码 | 常量 | 含义 | 典型情形 |
 |---|---|---|---|
-| 0 | OK | 通过（可能有 warn / info） | 命令成功；`template check` 没有 error |
-| 1 | DIAGNOSTICS | 存在 error 级诊断，或要求的验收级别未被验证 | `template check` 发现 `DOCX/STYLE-MISSING` 或 `CFG/TEMPLATE-HASH-MISMATCH`；profile 加载失败 |
-| 2 | USAGE | 命令行参数错误 | 未知子命令、缺必填参数、全局选项写在子命令之后、`init` 的目标已有 `document.toml` 而未加 `--force` |
-| 3 | CONFIG | 项目 / 配置无效 | 找不到项目；规则 ID 不存在；`rules explain` 时项目配置有 error |
-| 4 | ENVIRONMENT | 环境前置条件缺失（渲染后端、公式转换器、字体） | 阶段 1 还没有命令返回 4；`build --pdf`、`verify` 实现后启用 |
+| 0 | OK | 通过（可能有 warn / info） | 命令成功；`template check`、`lint` 没有 error；`build` 没有 error 且要求的 PDF 已生成 |
+| 1 | DIAGNOSTICS | 存在 error 级诊断，或要求的验收级别未被验证 | `lint` 发现源稿问题；`template check` 发现 `DOCX/STYLE-MISSING` 或 `CFG/PROFILE-NOT-FOUND`；profile 加载失败；`build` 渲染时有 error（产物仍写出）、`--strict` 下有 warn，或要求了 `--pdf` 却没有可用的渲染后端 |
+| 2 | USAGE | 命令行参数错误 | 未知子命令、缺必填参数、全局选项写在子命令之后、`init` 的目标已有 `document.toml` 而未加 `--force`、`build --backend` 给了合法值以外的值 |
+| 3 | CONFIG | 项目 / 配置无效 | 找不到项目；规则 ID 不存在；`rules explain` 时项目配置有 error；`build` 加载项目时有 error（默认不渲染） |
+| 4 | ENVIRONMENT | 环境前置条件缺失（渲染后端、公式转换器、字体） | `template measure` / `template show` 的文件不存在或不是有效的 `.docx`；`build --keep-going` 时基准模板文件缺失；文件无法访问（是目录、无权限） |
 | 5 | INTERNAL | 未预期内部错误 | 未捕获的异常（`Ctrl+C` 也按此码退出）；用 `--debug` 重跑可看到完整堆栈 |
 
 各命令"退出码"小节写的是实际行为；诊断格式（`text` / `json` / `github`）与全部规则的定义见
@@ -69,22 +74,25 @@ docxmgr [全局选项] COMMAND [ACTION] [参数]
 | `--debug` | 内部错误时输出完整堆栈。 |
 
 **`--format`。** 只有会产生诊断的命令受它影响：`init`（仅出错时）、`profile show` / `diff`、
-`rules explain`、`template build` / `check`。
+`rules explain`、`template build` / `check`、`lint`、`build`。
 
 - `text`（默认）：每条诊断一行 `位置 [级别] 规则ID: 实际（期望：…；建议：…）`，
   末尾一行 `摘要：N error, N warn, N info`。
 - `json`：`{"schema_version": 1, "command": …, "summary": {…}, "diagnostics": [ … ]}`，
-  外加命令自己的附加字段（例如 `template check` 的 `unused_styles`）。
+  外加命令自己的附加字段（`template check` 的 `unused_styles`；`lint --fix` 的 `fixes_applied` /
+  `dry_run`；`build` 的 `output` / `pdf` / `pages` / `unverified`）。
 - `github`：GitHub Actions 注解 `::error file=…,line=…::title=规则ID::消息`，供 CI 在源码行上打标。
 - 个别命令自己解释这个选项：`profile show` 在 `json` 下输出 JSON，其余两种按 TOML 文本；
   `rules explain` 在 `json` 下输出 JSON，`github` 下按文本；`template build` 在 `json` 下输出
-  `{"output": …, "sha256": …}`，其余两种输出一行"已生成"。
+  `{"output": …, "sha256": …}`，其余两种在不用 `--quiet` 时输出一行"已生成"；`build` 在 `json` 下
+  输出诊断加四个附加字段，`github` 下只输出注解（没有诊断时是一个空行）。
 - `rules export` 的 `--format` 是它**自己的**子命令选项（`json` / `markdown`），与全局选项无关。
 
 **`--quiet`。** 压掉的是提示性行：`init` 的两行、占位命令的提示行、`schema export -o` 的
-"schema 已导出 → …"、`template measure -o` 的"已写出 …"。结果本身（列表、JSON、测量报告）照常输出。
-`--format json` / `github` 下这些提示行本来就不打印。`template build` 的"已生成 …"一行不受
-`--quiet` 影响。
+"schema 已导出 → …"、`template measure -o` 的"已写出 …"、`template build` 与 `build` 的"已生成 …"、
+`build` 的"未验证 …"、`lint --fix` 的"已修订 …"。结果本身（列表、JSON、测量报告、诊断与摘要行）
+照常输出。`--format json` / `github` 下这些提示行本来就不打印。失败信息（如 `build` 的
+"构建完成，但…"）走标准错误，不受 `--quiet` 影响。
 
 **`--debug`。** 不加时遇到未预期异常会打印"内部错误（请用 --debug 重跑并附以下信息提交 issue）"、
 堆栈和异常名，退出码 5。加上后异常直接抛出，由 Python 打印默认堆栈，**进程退出码变为 1**。
@@ -247,7 +255,8 @@ docxmgr rules export [--format {json,markdown}] [-o OUTPUT]
 ```
 
 每条规则有两种状态：**active** 是已有检查实现、会触发；**planned** 是已登记、将在对应阶段实现，
-现在不会触发。阶段 1 共 138 条，其中 14 条 active（全部是 `CFG/`）。
+现在不会触发。`rules list` 默认只列 active，加 `--all` 才列全；状态以 `rules list` / `error-codes.md`
+的实时输出为准， 本文各处的条数是 `docx-manager 0.1.0` 当时的数字。
 
 ### 6.1 `rules list`
 
@@ -309,16 +318,18 @@ TEXT/QUOTE-STRAIGHT — 直引号
 | `参数` | profile 与项目两层 `params` 叠加后的规则参数；两层都没写时显示规则的核心默认参数，没有则 `{}`。 |
 | `核心默认` | 对照用：核心默认级别、类别、以及允许调到的最低级别。 |
 
-`来源层` 的四种取值：
+`来源层` 的取值：
 
 | 值 | 何时出现 |
 |---|---|
 | `core` | profile 和项目都没有写这条规则，用的是核心默认。 |
-| `profile:<builtin>` | 清单用 `[profile] name = …` 选了内置 profile，且该 profile 的 `[rules]` 里显式写了这条规则。 |
-| `profile:<文件的绝对路径>` | 清单用 `[profile] path = …` 指向自定义 profile 文件，且这条规则在合并后的 profile 里出现（包括从 `extends` 的父 profile 继承来的）。 |
-| `project:<document.toml 的绝对路径>` | 项目的 `[overrides.rules."AREA/NAME"]` 改了这条规则。项目层优先级最高。 |
+| `profile:<builtin:文件名>:<行号>` | 这条规则写在某份**内置** profile 的 `[rules]` 里——清单用 `name` 选的那份，或自定义 profile `extends` 的父。文件是随包的那一份，行号是它 `level = …` 所在的行。 |
+| `profile:<文件的绝对路径>:<行号>` | 这条规则写在清单 `[profile] path = …` 指向的**自定义** profile 文件里。 |
+| `project:<document.toml 的绝对路径>` | 项目的 `[overrides.rules."AREA/NAME"]` 改了这条规则。项目层优先级最高；这一层目前只到文件，不带行号。 |
 
-只要某一层显式写了级别，`来源层` 就算它，哪怕写入的值与上一层相同。目前来源层只精确到文件，不带行号。
+只要某一层显式写了级别，`来源层` 就算它，哪怕写入的值与上一层相同。profile 层精确到行
+（[ADR 006](decisions/006-配置与诊断模型.md)）：行号对的是 `level = …` 那一行，profile 文件一改，
+行号就跟着变。
 
 **示例 2：内置 profile 把规则关掉。** `examples/sensor-calibration` 用英文基线，CJK 标点规则被关：
 
@@ -326,7 +337,7 @@ TEXT/QUOTE-STRAIGHT — 直引号
 > uv run docxmgr -C examples/sensor-calibration rules explain TEXT/QUOTE-STRAIGHT
 TEXT/QUOTE-STRAIGHT — 直引号
   生效级别：off
-  来源层　：profile:<builtin>
+  来源层　：profile:<builtin:en-technical-report.toml>:201
   参数　　：{}
   核心默认：error（类别 TEAM；最低 info）
 ```
@@ -352,13 +363,14 @@ level = "warn"
 > uv run docxmgr -C my-report rules explain TEXT/QUOTE-STRAIGHT
 TEXT/QUOTE-STRAIGHT — 直引号
   生效级别：warn
-  来源层　：profile:<项目目录>\profile-team.toml
+  来源层　：profile:<项目目录>\profile-team.toml:10
   参数　　：{}
   核心默认：error（类别 TEAM；最低 info）
 ```
 
-从父 profile 继承来的条目也算这一层：同一个项目里 `rules explain TEXT/PARA-LENGTH` 得到
-`生效级别：off`（中文基线关掉了它），`来源层` 同样是 `profile:<项目目录>\profile-team.toml`。
+本文件没写、从父 profile 继承来的条目，报在**父** profile 的位置：同一个项目里
+`rules explain TEXT/PARA-LENGTH` 得到 `生效级别：off`（中文基线关掉了它），`来源层` 是
+`profile:<builtin:zh-technical-report.toml>:227`——想改，就在 `profile-team.toml` 里自己写一条。
 
 **示例 4：项目覆盖，带参数。** 在 `my-report\document.toml` 的 `[overrides]` 下加入：
 
@@ -378,8 +390,9 @@ TEXT/PARA-LENGTH — 段落过长
   核心默认：info（类别 TEAM；最低 info）
 ```
 
-`<项目目录>` 处打印的是清单的绝对路径，随机器而定。示例 3、4 的输出是在
-`examples/acceptance-report` 的副本上按上述步骤实跑得到的。
+`<项目目录>` 处打印的是绝对路径，随机器而定。示例 3、4 按上述步骤在 `examples/acceptance-report`
+的副本上核对；行号对应本页给出的 `profile-team.toml`（第 10 行 `level = "warn"`）和随包的
+`zh-technical-report.toml`（第 227 行 `level = "off"`）。
 
 **示例 5：请求低于最低级别。** 保护类规则（最低级别高于 `info`）不可关闭或降级。
 在 `document.toml` 里写 `[overrides.rules."CFG/TOML-SYNTAX"]` 的 `level = "off"` 之后：
@@ -466,6 +479,9 @@ sha256 每次生成都不同（docx 包内条目带时间戳），做不到字�
 产物可核对。因此**重建项目的模板之后，要同步更新 `document.toml` 里 `[template] sha256`**，
 否则加载项目时会报 `CFG/TEMPLATE-HASH-MISMATCH`（见 7.2）。
 
+加 `--quiet` 时"已生成 …"一行不打印（退出码与产物不变，没有诊断时整个命令没有输出）；
+脚本里要拿 sha256，用 `--format json`。
+
 **退出码。** 0；1 规格文件不存在或不符合 schema（`CFG/FILE-NOT-FOUND`、`CFG/SCHEMA`）；
 2 缺 `-o`；5 内部错误（例如样式的 `based_on` 指向不存在的样式）。
 
@@ -494,8 +510,18 @@ sha256 每次生成都不同（docx 包内条目带时间戳），做不到字�
 0 error, 0 warn, 0 info
 ```
 
-项目外又没有同时给两个参数时退出码 2，提示"需要 --docx 与 profile"；
-`--profile` 写了不存在的名字时也是这条提示，可用 `docxmgr profile show --name <名字>` 确认。
+项目外又没有同时给两个参数时退出码 2，提示"需要 --docx 与 profile"。
+`--profile` 写了不存在的名字则是另一回事：报 `CFG/PROFILE-NOT-FOUND`、**退出 1**，不会被上面的
+用法错误盖住。内置 profile 的全部名字见 `docxmgr profile list`：
+
+```console
+> uv run docxmgr template check --profile no-such-profile
+- [error] CFG/PROFILE-NOT-FOUND: 内置 profile 'no-such-profile' 不存在（期望：en-technical-report、zh-technical-report；建议：docxmgr profile list 查看全部；或用 path 指向自定义 profile 文件）
+
+摘要：1 error, 0 warn, 0 info
+```
+
+`--profile` 指向不存在的 `.toml` 文件同理，报的是 `CFG/FILE-NOT-FOUND: profile 文件不存在：…`。
 
 模板或 profile 不匹配时，每个缺的样式一行诊断，退出码 1。下面 `bad-style.toml` 是一份
 `[styles]` 里写了 `body = "NoSuch Body Style"` 和 `"figure.caption" = "NoSuch Caption"` 的 profile：
@@ -511,8 +537,8 @@ docx:word/styles.xml [error] DOCX/STYLE-MISSING: 样式键 'figure.caption' 映�
 `--format json` 时额外带 `unused_styles`：模板里有、但 profile 没有映射到的样式名
 （python-docx 默认文档自带的大量内置样式都在其中，仅供参考）。
 
-**退出码。** 0；1 有 error 级诊断；2 不在项目内又没同时给 `--docx` 与 `--profile`，
-或 `--docx` 指向的文件不存在。
+**退出码。** 0；1 有 error 级诊断（含 `--profile` 的名字或文件不存在）；2 不在项目内又没同时给
+`--docx` 与 `--profile`，或 `--docx` 指向的文件不存在。
 
 ### 7.3 `template measure`
 
@@ -560,7 +586,13 @@ id = "measured"
 3. `template build 规格.toml -o templates/base.docx`，再 `template check`；
 4. 在 `document.toml` 的 `[template]` 登记 `sha256`、`spec`，需要时用 `derived_from` 记下被测量的原件。
 
-**退出码。** 0；5 文件不存在或不是 `.docx`（当前表现为内部错误）。
+**退出码。** 0；4 文件不存在或不是有效的 `.docx`（python-docx 打不开）——标准错误一行
+`错误：文件不存在或不是有效的 .docx：…`，7.4 的 `template show` 相同：
+
+```console
+> uv run docxmgr template measure no-such.docx
+错误：文件不存在或不是有效的 .docx：Package not found at 'no-such.docx'
+```
 
 ### 7.4 `template show`
 
@@ -585,7 +617,7 @@ C Body Text 2 Char             None - bold=None
 `-` 表示未设置；`line=` 对固定行距是 EMU 整数，除以 12700 得到磅（254000 即固定 20 磅），
 对倍数行距是倍数（如 `1.15`）。
 
-**退出码。** 0；5 文件不存在或不是 `.docx`（当前表现为内部错误）。
+**退出码。** 0；4 文件不存在或不是有效的 `.docx`（同 7.3）。
 
 ## 8. `docxmgr schema`：配置的 JSON Schema
 
@@ -631,14 +663,150 @@ template.toml.schema.json
 Schema 为 draft 2020-12，`$id` 形如 `https://docx-manager.invalid/schema/document.toml`。
 **退出码** 0；2 用法错误。
 
-## 9. 占位命令
+## 9. `docxmgr lint`：源稿级检查
 
-以下命令在阶段 1 只注册了名字和参数，**尚不做事**：
+<!-- LINT-SECTION-PENDING -->
+
+## 10. `docxmgr build`：构建 DOCX 与 PDF
+
+**用途。** 把项目的受限 Markdown 装配成一份 Word 文档：按 `document.toml` 的 `[[parts]]` 顺序，
+从排版基准模板取样式、页面设置和页眉页脚，解析源稿、生成编号与交叉引用，按 profile 的角色
+（封面、目录、正文、参考文献……）逐部件渲染；公式写成 Word 原生公式（OMML），SVG 原生嵌入并附
+PNG 后备。默认输出 `build/<project-id>.docx`；加 `--pdf` 再导出同名 PDF。
+
+```text
+docxmgr build [--pdf] [--backend {word,libreoffice,auto}] [-o OUTPUT] [--strict] [--keep-going]
+```
+
+| 参数 | 必填 | 说明 |
+|---|---|---|
+| `--pdf` | 否 | 同时导出 PDF，和 DOCX 同目录、同名 `.pdf`。需要 Word 或 LibreOffice，见下文"PDF 后端"。 |
+| `--backend {word,libreoffice,auto}` | 否 | 只影响 `--pdf`。`auto`（默认）先试 Word，不行再试 LibreOffice；`word` / `libreoffice` 只用指定的那一个。 |
+| `-o, --output OUTPUT` | 否 | DOCX 输出路径，**相对当前目录**而不是项目目录。默认 `<项目目录>/build/<project-id>.docx`。 |
+| `--strict` | 否 | warn 也算失败：有 warn 时退出 1。 |
+| `--keep-going` | 否 | 项目配置有 error 时仍然渲染（默认不渲染，退出 3）。 |
+
+**示例。** 仓库自带两套样例，在仓库根目录运行：
+
+```console
+> uv run docxmgr -C examples/acceptance-report build --pdf
+0 error, 0 warn, 0 info
+已生成 <项目目录的绝对路径>\build\acceptance-report.docx 与 PDF（word，11 页）
+> uv run docxmgr -C examples/sensor-calibration build --pdf
+0 error, 0 warn, 0 info
+已生成 <项目目录的绝对路径>\build\sensor-calibration.docx 与 PDF（word，4 页）
+```
+
+第一行是诊断摘要（有诊断时，各条诊断按 `--format` 排在它前面）；第二行是产物路径，`--pdf` 时
+括号里注明实际使用的后端与页数。两行都走标准输出；第二行在 `--quiet` 或 `--format json` /
+`github` 下不打印。不给 `--pdf` 就只出 DOCX；`--strict` 在没有 warn 时与不加完全一样：
+
+```console
+> uv run docxmgr -C examples/sensor-calibration build --strict
+0 error, 0 warn, 0 info
+已生成 <项目目录的绝对路径>\build\sensor-calibration.docx
+```
+
+`--format json` 时在诊断之外多出 `output` / `pdf` / `pages` / `unverified` 四个字段：
+
+```console
+> uv run docxmgr -C examples/sensor-calibration --format json build --pdf
+{
+  "schema_version": 1,
+  "command": "build",
+  "summary": {
+    "error": 0,
+    "warn": 0,
+    "info": 0
+  },
+  "diagnostics": [],
+  "output": "<项目目录的绝对路径>\\build\\sensor-calibration.docx",
+  "pdf": "<项目目录的绝对路径>\\build\\sensor-calibration.pdf",
+  "pages": 4,
+  "unverified": []
+}
+```
+
+**退出码。**
+
+| 码 | 何时 |
+|---|---|
+| 0 | 渲染完成，没有 error（`--strict` 时也没有 warn），要求的 PDF 已生成。 |
+| 1 | DOCX 已写出，但有未通过之处：渲染时有 error 级诊断；`--strict` 下有 warn；或要求了 `--pdf` 却没有可用的渲染后端（标准错误一行 `构建完成，但要求了 --pdf 但 PDF 未生成。`）。 |
+| 2 | 用法错误，例如 `--backend` 给了合法值以外的值。 |
+| 3 | 不在项目内；或项目配置有 error（清单、profile、模板哈希、规则级别……）。默认**不渲染、不动 `build/` 里的旧产物**，标准错误提示 `错误：项目配置有 error，未构建（加 --keep-going 强制）`。 |
+| 4 | 环境问题：`--keep-going` 时基准模板文件缺失（`错误：基准模板不存在：…`）；文件无法访问（是目录、无权限）。 |
+| 5 | 内部错误。 |
+
+"失败但产物已写出"的两种情形要分清：
+
+- **渲染时有 error**（图片缺失 `ASSET/MISSING`、引用了不存在的 ID `XREF/UNRESOLVED` 等）：
+  DOCX 照样写出并**替换旧文件**，退出 1。带 error 的产物不能交付，请以退出码为准。
+- **`--pdf` 没成功**：DOCX 是新的，但 `build/` 里上一次的 PDF **不会被删掉**，看上去像成功——
+  同样以退出码为准。
+
+**PDF 后端。** `--pdf` 需要 Word 或 LibreOffice 之一，输出行括号里写的就是实际使用的后端：
+
+| `--backend` | 前提 | 行为 |
+|---|---|---|
+| `auto`（默认） | 下面任一可用 | 先试 Word，出错再试 LibreOffice。 |
+| `word` | Windows 桌面版 Word，加上可选依赖 `pywin32`（`uv sync --extra word`） | 后台打开 DOCX，更新全部域与目录、重新分页后导出。PDF 里的目录和交叉引用是刷新过的。 |
+| `libreoffice` | LibreOffice：`soffice` 在 `PATH` 或默认安装目录，或环境变量 `DOCXMGR_LIBREOFFICE` 指向它 | headless 转换，**不更新目录域**——PDF 的目录处是占位文字"（目录在 Word 中打开后按 F9 更新）"，只适合快速预览版式（[ADR 005](decisions/005-三级验收与后端标注.md)）。 |
+
+```console
+> uv run docxmgr -C examples/acceptance-report build --pdf --backend libreoffice
+0 error, 0 warn, 0 info
+已生成 <项目目录的绝对路径>\build\acceptance-report.docx 与 PDF（libreoffice，11 页）
+```
+
+两个后端是不同的排版引擎：本机两套样例页数相同（11 / 4），换一份文档未必——交付前请用实际
+交付所用的后端出 PDF。
+
+一个都不可用时，DOCX 照常写出，**退出 1**；原因写在 `--format json` 的 `unverified` 里：
+
+```console
+> uv run docxmgr -C examples/sensor-calibration build --pdf
+0 error, 0 warn, 0 info
+构建完成，但要求了 --pdf 但 PDF 未生成。
+> uv run docxmgr -C examples/sensor-calibration --format json build --pdf
+{
+  …
+  "output": "<项目目录的绝对路径>\\build\\sensor-calibration.docx",
+  "pdf": null,
+  "pages": null,
+  "unverified": [
+    "PDF 渲染（无可用渲染后端。word: ImportError: No module named 'win32com.client'；libreoffice: RenderBackendError: 未找到 LibreOffice（soffice））"
+  ]
+}
+```
+
+上例是在装有 Word 和 LibreOffice 的机器上临时禁用两个后端后得到的：`word:` 后面是什么，取决于
+这台机器缺的是 `pywin32` 还是 Word 本身；`libreoffice:` 后面是没装 LibreOffice 的情形。
+`构建完成，但…` 一行走标准错误，`--quiet` 也压不掉。PDF 生成但读不出页数（缺可选依赖
+`pypdfium2`，`uv sync --extra pdf`）不算失败：多一行 `未验证：PDF 页数`，退出 0。
+
+**build 检查什么。** `build` 只回答"能不能正确生成文档"：清单与配置（`CFG/`）、受限 Markdown
+方言（`MD/`）、重复 ID 与悬空交叉引用（`STRUCT/DUP-ID`、`XREF/…`）、公式（`MATH/`）、图片与资源
+（`ASSET/`）、参考文献键（`BIB/`）。措辞、标点、空格、数字分组、术语等**文字规范不在 build 里**，
+由 [`lint`](#9-docxmgr-lint源稿级检查) 负责——`build` 退出 0 不代表文字规范通过。
+
+**还要知道的三件事。**
+
+- **目录是域。** DOCX 里的目录要在 Word 中按 F9（或"更新目录"）才显示条目；`--pdf` 走 Word
+  后端时已自动刷新，走 LibreOffice 则没有（见上）。
+- **不写半成品。** 先写 `build/<名字>.tmp.docx`，整份文档生成成功后才改名覆盖；渲染中途崩溃
+  不会损坏上一次的产物。
+- **可选依赖。** SVG 图需要 `resvg-py`（`uv sync --extra svg`）生成 PNG 后备，公式需要 Office
+  自带的 `MML2OMML.XSL`（找到的途径：环境变量 `DOCXMGR_MML2OMML_XSL` → 注册表里的 Word 安装
+  位置 → `Program Files` 下的 Office 目录）。缺了分别报 `ASSET/CONVERTER-MISSING`、
+  `MATH/NO-BACKEND`，都是 error 级诊断，所以退出 1 而不是 4。
+
+## 11. 占位命令
+
+以下命令目前只注册了名字，**尚不做事**：
 
 | 命令 | 已定的参数 | 实现阶段 |
 |---|---|---|
-| `lint` | 无 | 阶段 3 |
-| `build` | `--pdf`、`--backend {word,libreoffice}`、`-o OUTPUT` | 阶段 2 |
 | `verify` | 无 | 阶段 3 |
 | `assets` | 无（计划 list / check / deps） | 阶段 4 |
 | `review` | 无 | 阶段 5 |
@@ -647,22 +815,48 @@ Schema 为 draft 2020-12，`$id` 形如 `https://docx-manager.invalid/schema/doc
 它们都要求在项目内运行：找不到项目时退出码 3；在项目内只打印一行提示并返回 0：
 
 ```console
-> uv run docxmgr -C examples/acceptance-report build --pdf
-docxmgr build：将在后续阶段实现；当前项目 <项目目录的绝对路径>
+> uv run docxmgr -C examples/acceptance-report verify
+docxmgr verify：将在后续阶段实现；当前项目 <项目目录的绝对路径>
 ```
 
 **返回 0 不代表检查通过。** 占位命令既不加载也不校验项目，`document.toml` 写坏了照样返回 0。
 加 `--quiet`（或 `--format json` / `github`）时连提示行也不打印。
 
-## 10. 常用组合
+## 12. 常用组合
 
-**新建 → lint → build → verify。** 后三步在阶段 1 是占位，只打印提示。
+**新建 → lint → build → verify。** `lint`、`build` 已可用；`verify` 在阶段 3 前是占位，只打印提示。
 
 ```console
 uv run docxmgr init my-report --title "设备验收报告" --id equip-acceptance
-uv run docxmgr -C my-report lint
-uv run docxmgr -C my-report build --pdf
-uv run docxmgr -C my-report verify
+uv run docxmgr -C my-report lint                    # 源稿检查：有 error 先改稿
+uv run docxmgr -C my-report build --pdf             # my-report\build\equip-acceptance.docx + .pdf
+uv run docxmgr -C my-report verify                  # 阶段 3 前只打印提示
+```
+
+**改完稿再出一版，或放进 CI。** `--strict` 让 warn 也挡住流程：
+
+```console
+uv run docxmgr -C my-report lint --strict
+uv run docxmgr -C my-report build --pdf --strict
+```
+
+**换语言 / 换模板：同一个包只换配置。** 仓库的两套样例用同一个包，差别只在配置：
+`document.toml` 的 `[profile] name`（`zh-technical-report` / `en-technical-report`：纸张、字体、
+编号、引用文字、规则级别）和 `[template]` 登记的基准模板（各自的 `templates/base.toml` 规格：
+A4 + 宋体 / Letter + Calibri）。要换团队规范就换这两处，不动工具：
+
+```console
+uv run docxmgr -C examples/acceptance-report build --pdf
+0 error, 0 warn, 0 info
+已生成 <项目目录的绝对路径>\build\acceptance-report.docx 与 PDF（word，11 页）
+uv run docxmgr -C examples/sensor-calibration build --pdf
+0 error, 0 warn, 0 info
+已生成 <项目目录的绝对路径>\build\sensor-calibration.docx 与 PDF（word，4 页）
+uv run docxmgr -C examples/sensor-calibration rules explain TEXT/QUOTE-STRAIGHT
+TEXT/QUOTE-STRAIGHT — 直引号
+  生效级别：off
+  来源层　：profile:<builtin:en-technical-report.toml>:201
+  …
 ```
 
 **查规则来源。** 这条规则为什么是这个级别、该去哪个文件改：
@@ -699,3 +893,17 @@ uv run docxmgr schema list
 uv run docxmgr schema export -o schemas
 uv run docxmgr schema export --only document
 ```
+
+## 13. 已知限制（2026-12-20 对账）
+
+与 ADR 对照时尚未落地、或行为容易误解的地方；上文对应位置都有说明，这里集中列出：
+
+- **`build` 失败不等于产物没写。** 渲染有 error 时 DOCX 照样替换旧文件；`--pdf` 失败时旧 PDF
+  不删。一律以退出码为准（第 10 节）。
+- **环境缺失不都是退出码 4。** 缺公式后端（`MATH/NO-BACKEND`）、缺 SVG 转换器
+  （`ASSET/CONVERTER-MISSING`）、`--pdf` 没有渲染后端，目前分别是 error 级诊断与"PDF 未生成"，
+  退出 1；只有文件不存在或打不开才是 4。
+- **定位精度不一。** `rules explain` 的项目层来源只到文件，不带行号。
+- **ADR 里规划、尚未实现：** ADR 005 的构建元数据 `build/*.build.json`、`--timings`、
+  `--require <级别>:<后端>`；ADR 003 的 pandoc 公式兜底还没接入（公式只走 Office 的
+  `MML2OMML.XSL`）。

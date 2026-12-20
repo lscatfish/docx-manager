@@ -149,6 +149,7 @@ class Table(Block):
     rows: list[list[list[Inl]]]
     number: str | None = None
     label: str | None = None
+    raw_rows: list[str] | None = None  # 源文件里的行（供 lint 数列数：解析器会静默截断/补齐单元格）
 
 
 @dataclass

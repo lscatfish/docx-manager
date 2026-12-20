@@ -678,8 +678,19 @@ for rid, title, desc, kw in _rows(
 ):
     _r(rid, title, desc, **kw)
 
-# 以下规则在阶段 1–2 已由解析/编号/渲染/资产代码实际触发，状态改为 active。
-# 与 tests/test_rules.py::test_every_referenced_rule_is_registered 联动：新增触发的规则必须登记。
+# ---------------- 阶段 3 lint 补登记 ----------------
+for rid, title, desc in [
+    ("STRUCT/ID-MALFORMED", "ID 前缀不符", "标题/图/表/公式的 ID 应分别以 sec:/fig:/tab:/eq: 开头"),
+    ("STRUCT/FIG-BAD-WIDTH", "图片宽度写法错误", "width/height 只接受 数字+单位（mm/cm/px/%）"),
+    ("STRUCT/FIG-CAPTION-BOTH", "单图双重题注", "单张图同时有 alt 题注和 `: 题注` 行"),
+    ("STRUCT/FIG-GROUP-WITHOUT-CAPTION", "图组无总题", "多张子图缺 `: 总题 {#fig:id}`"),
+    ("STRUCT/IMAGE-IN-TABLE", "表格内放图", "单元格禁止放图片；图组用连续图片行"),
+    ("STRUCT/TABLE-NO-HEADER", "表格无表头", "管道表必须有表头行与分隔行"),
+]:
+    _r(rid, title, desc)
+
+# 以下规则在阶段 1–3 已由解析/编号/渲染/资产/lint 代码实际触发，状态改为 active。
+# 与 tests/test_rule_registry_integrity.py 联动：新增触发的规则必须登记并在此标 active。
 ACTIVE_NOW = {
     "ASSET/CONVERTER-MISSING",
     "ASSET/CONVERT-FAILED",
@@ -716,6 +727,33 @@ ACTIVE_NOW = {
     "TEXT/TRAILING-SPACE",
     "XREF/UNKNOWN-KIND",
     "XREF/UNRESOLVED",
+    # 阶段 3 lint
+    "MATH/EMPTY",
+    "MATH/ENV-FALLBACK",
+    "MD/BOM",
+    "MD/CRLF",
+    "MD/EMPTY-HEADING",
+    "MD/FILE-NOT-IN-MANIFEST",
+    "MD/HEADING-NUMBER-HANDWRITTEN",
+    "MD/UNSUPPORTED-REF-IMAGE",
+    "MD/UNSUPPORTED-REF-DEF",
+    "STRUCT/CAPTION-DETACHED",
+    "STRUCT/FIG-BAD-WIDTH",
+    "STRUCT/FIG-CAPTION-BOTH",
+    "STRUCT/FIG-GROUP-WITHOUT-CAPTION",
+    "STRUCT/FIG-WITHOUT-CAPTION",
+    "STRUCT/HEADING-DEPTH",
+    "STRUCT/HEADING-SKIP",
+    "STRUCT/ID-MALFORMED",
+    "STRUCT/IMAGE-IN-TABLE",
+    "STRUCT/TABLE-COLUMN-COUNT",
+    "STRUCT/TABLE-NO-HEADER",
+    "TEXT/DOUBLE-SPACE",
+    "TEXT/PLACEHOLDER-TEXT",
+    "TEXT/PUNCT-FULLWIDTH",
+    "TEXT/QUOTE-STRAIGHT",
+    "TEXT/SPACE-ZH-EN",
+    "XREF/LITERAL-REF",
 }
 for _rid in ACTIVE_NOW:
     STATUS[_rid] = "active"

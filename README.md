@@ -2,7 +2,7 @@
 
 > **Markdown 为唯一主稿的 Word 报告管理器。** 多人 + AI 协作写技术报告：受限 Markdown 进 Git 审核合并 → 构建成样式稳定的 DOCX/PDF → 队友用 Word 审阅 → 三方核对回收成候选补丁，人批准后合回 Markdown。
 >
-> 状态：**阶段 1 完成**（包、CLI、配置层、规则注册表、模板生成、两套样例）；`build`/`lint`/`verify` 在阶段 2–3 实现。
+> 状态：**阶段 2 进行中**：`lint`/`build` 已实现（两套样例经 Word 真实渲染核对）；`verify` 阶段 3。
 
 - [写作指南（一页）](docs/authoring-guide.md) · [受限 Markdown 规格](docs/markdown-spec.md) · [错误编号表](docs/error-codes.md) · [CLI 参考](docs/cli.md)
 - 设计决策：[ADR 列表](docs/decisions/) · 规范登记：[rule-registry](docs/rule-registry.md) · 资源与 LFS：[assets-and-lfs](docs/assets-and-lfs.md)
@@ -21,8 +21,8 @@ uv build                # 出 wheel 到 dist/
 ```bash
 uv run docxmgr init my-report --title "设备验收报告"   # 或 --language en
 cd my-report
-uv run docxmgr lint            # 源稿检查（只报告，不改字）          —— 阶段 3
-uv run docxmgr build --pdf     # Markdown → build/<id>.docx + PDF   —— 阶段 2
+uv run docxmgr lint            # 源稿检查（只报告，不改字）          —— 已实现
+uv run docxmgr build --pdf     # Markdown → build/<id>.docx + PDF   —— 已实现
 uv run docxmgr verify          # 源稿 / DOCX / PDF 三级验收          —— 阶段 3
 ```
 

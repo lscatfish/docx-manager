@@ -69,6 +69,8 @@ KNOWN_XREF_KINDS = (
 # 词法规则（只查局部；详见 markdown-spec §12）
 LEX: list[tuple[str, re.Pattern[str]]] = [
     ("MD/LEGACY-EMBED", re.compile(r"^!\[\[[^\]]+\]\]\s*$")),
+    ("MD/UNSUPPORTED-REF-IMAGE", re.compile(r"^!\[[^\]]*\]\[[^\]]+\]")),
+    ("MD/UNSUPPORTED-REF-DEF", re.compile(r"^\[(?!\^)[^\]]+\]:\s+\S+")),  # 脚注定义 [^1]: 另有规则
     ("MD/UNSUPPORTED-HR", re.compile(r"^\s*(-{3,}|\*{3,}|_{3,})\s*$")),
     ("MD/INDENTED-BLOCK", re.compile(r"^ {4,}\S")),
     ("MD/UNSUPPORTED-STRIKE", re.compile(r"~~")),
@@ -160,10 +162,13 @@ def _math_block_rule(state: StateBlock, startLine: int, endLine: int, silent: bo
 
 
 def _caption_rule(state: StateBlock, startLine: int, endLine: int, silent: bool) -> bool:
-    """紧跟表格（无空行）的 ``: 题注 {#id}``——实际上会被表格规则吞成正文行，由 _table() 剥出。
-    这里保留规则以处理"表格后空行再题注"以外的极端情况，并让 silent 探测不干扰段落。"""
+    """紧跟表格（**无空行**）的 ``: 题注 {#id}``。紧贴时会被表格规则吞成正文行，由 _table() 剥出；
+    这里兜住 markdown-it 在 table_close 后、空行被跳过时仍能进来的情况——必须要求题注行就是表格的下一行，
+    否则"表格 + 空行 + : 题注"会被错误附着（规格要求 CAPTION-DETACHED 报错）。"""
     prev = state.tokens[-1] if state.tokens else None
-    if prev is None or prev.type != "table_close":
+    if prev is None or prev.type != "table_close" or prev.map is None:
+        return False
+    if startLine != prev.map[1]:
         return False
     text = _line(state, startLine).strip()
     if not text.startswith(":"):
@@ -200,6 +205,10 @@ def parse_markdown(text: str, *, file: str) -> Document:
         elif t.type == "inline" and t.children:
             _attach_trailing_attrs(t)
     doc.blocks = _convert(tokens, file)
+    # 表格源行：markdown-it 会静默截断/补齐单元格，lint 需要原始行来数列数
+    for b in doc.blocks:
+        if isinstance(b, Table) and b.raw_rows is None:
+            b.raw_rows = lines[b.src.line_start - 1 : b.src.line_end - 1]
     return doc
 
 

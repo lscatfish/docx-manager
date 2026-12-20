@@ -1,11 +1,194 @@
-"""docxmgr lint（阶段 3 实现完整规则；当前为占位）。"""
+"""docxmgr lint：源稿级检查。H8：默认只报告不改字；--fix 只做确定性修订且先给 diff。"""
 
 from __future__ import annotations
 
 import argparse
+import difflib
+import re
+import sys
+from pathlib import Path
 
-from . import stubs
+from ..commands import note
+from ..diagnostics import emit
+from ..exitcodes import CONFIG, DIAGNOSTICS, OK
+from ..lint import run_lint
+from ..project import load_project
 
 
 def register(sub: argparse._SubParsersAction) -> None:
-    stubs.register_lint(sub)
+    p = sub.add_parser("lint", help="源稿级检查（只报告，不改字）")
+    p.add_argument(
+        "--fix",
+        action="store_true",
+        help="应用确定性修订（去标题编号/\\tag、直引号→弯引号、去硬回车/尾空格/连续空格、HTML 实体→字符、半角标点→全角）；默认只报告",
+    )
+    p.add_argument("--dry-run", action="store_true", help="与 --fix 搭配：只打印 diff，不写文件")
+    p.add_argument("--strict", action="store_true", help="warn 也视为失败（退出 1）")
+    p.add_argument("--part", action="append", help="只检查指定部件（[[parts]].id，可重复）")
+    p.set_defaults(handler=run, needs_project=True)
+
+
+def run(ns: argparse.Namespace) -> int:
+    from ..diagnostics import Collector
+
+    c = Collector()
+    project = load_project(ns.project_dir, c)
+    if project is None:
+        emit(c, fmt=ns.format, command="lint")
+        return CONFIG
+    only = set(ns.part) if ns.part else None
+    if only:
+        known = {p.id for p in project.manifest.parts}
+        missing = only - known
+        if missing:
+            print(f"错误：未找到部件 {sorted(missing)}", file=sys.stderr)
+            return CONFIG
+    # 编号与交叉引用永远对全部部件做（否则跨部件引用会假报 UNRESOLVED）；其余检查只跑选中的
+    run_lint(project, c, only_ids=only)
+
+    if ns.fix:
+        applied = _apply_fixes(project, ns.dry_run, show_diff=ns.format == "text")
+        emit(
+            c,
+            fmt=ns.format,
+            command="lint --fix",
+            extra={"fixes_applied": 0 if ns.dry_run else applied, "dry_run": ns.dry_run},
+        )
+        if ns.format == "text":
+            note(ns, ("将修订" if ns.dry_run else "已修订") + f" {applied} 个文件")
+        return OK
+
+    emit(c, fmt=ns.format, command="lint")
+    failed = c.has_error or (ns.strict and c.has_warn)
+    return DIAGNOSTICS if failed else OK
+
+
+# ---------------- --fix：只做确定性修订 ----------------
+
+# 每条：(rule_id, 正则, 替换)。公式/代码/链接/文献条目永远不碰（_fix_text 会跳过围栏与公式块）。
+FIXES: list[tuple[str, re.Pattern[str], str]] = [
+    (
+        "MD/HEADING-NUMBER-HANDWRITTEN",
+        re.compile(r"^(#{1,6}\s+)(?:第?\d+(?:\.\d+)*[章、．.\s]+)"),
+        r"\1",
+    ),
+    ("MATH/TAG-NOT-ALLOWED", re.compile(r"\\tag\{[^}]*\}"), ""),
+    ("TEXT/QUOTE-STRAIGHT", re.compile(r'"([^"\n]{1,80})"'), "“\\1”"),
+    ("MD/UNSUPPORTED-ENTITY", re.compile(r"&amp;"), "&"),
+    ("TEXT/PUNCT-FULLWIDTH", re.compile(r"([\u4e00-\u9fff]),(?=[\s\u4e00-\u9fff]|$)"), "\\1，"),
+    (
+        "TEXT/PUNCT-FULLWIDTH",
+        re.compile(r"([\u4e00-\u9fff])\.(?=[\s\u4e00-\u9fff]|$)"),
+        "\\1。",
+    ),
+    ("TEXT/PUNCT-FULLWIDTH", re.compile(r"([\u4e00-\u9fff]);(?=[\s\u4e00-\u9fff]|$)"), "\\1；"),
+    ("TEXT/PUNCT-FULLWIDTH", re.compile(r"([\u4e00-\u9fff]):(?=[\s\u4e00-\u9fff]|$)"), "\\1："),
+    ("TEXT/DOUBLE-SPACE", re.compile(r"([^\s]) {2,}(\S)"), r"\1 \2"),
+    ("MD/UNSUPPORTED-HARD-BREAK", re.compile(r"[ ]{2,}\n"), "\n"),
+    ("TEXT/TRAILING-SPACE", re.compile(r"[ \t]+$", re.M), ""),
+]
+
+
+def _apply_fixes(project, dry_run: bool, *, show_diff: bool = True) -> int:
+    """对项目全部部件源文件应用确定性修订。返回改动文件数。"""
+    changed = 0
+    for part in project.manifest.parts:
+        if not part.source:
+            continue
+        path: Path = (project.root / part.source).resolve()
+        if not path.is_file():
+            continue
+        original = path.read_text(encoding="utf-8")
+        fixed = _fix_text(original, project, path)
+        if fixed != original:
+            changed += 1
+            if dry_run:
+                if not show_diff:
+                    continue
+                diff = difflib.unified_diff(
+                    original.splitlines(keepends=True),
+                    fixed.splitlines(keepends=True),
+                    fromfile=str(path),
+                    tofile=str(path) + " (fixed)",
+                    n=1,
+                )
+                sys.stdout.writelines(diff)
+            else:
+                path.write_text(fixed, encoding="utf-8", newline="\n")
+    return changed
+
+
+def _fix_text(text: str, project, path: Path) -> str:
+    """只在"安全区"做替换：跳过围栏代码块、公式块、注释、链接目标、图片路径。"""
+    active = {
+        rid
+        for rid in project.rules
+        if getattr(project.rules[rid].level, "value", project.rules[rid].level) not in ("off",)
+        and _is_fixable(rid)
+    }
+    lines = text.split("\n")
+    out: list[str] = []
+    in_fence = False
+    fence = ""
+    in_math = False
+    in_comment = False
+    for ln in lines:
+        s = ln.rstrip("\r")
+        st = s.strip()
+        if in_comment:
+            if "-->" in st:
+                in_comment = False
+            out.append(s)
+            continue
+        if st.startswith("<!--") and "-->" not in st:
+            in_comment = True
+            out.append(s)
+            continue
+        if in_fence:
+            if st.startswith(fence):
+                in_fence = False
+            out.append(s)
+            continue
+        if st.startswith("```") or st.startswith("~~~"):
+            in_fence, fence = True, st[:3]
+            out.append(s)
+            continue
+        if in_math:
+            if "$$" in st:
+                in_math = False
+            out.append(s)
+            continue
+        if st.startswith("$$"):
+            if st.count("$$") < 2:
+                in_math = True
+            out.append(s)
+            continue
+        # 保护区：链接/图片路径与 URL 原样
+        protected: list[str] = []
+
+        def _protect(m, _p=protected):
+            _p.append(m.group(0))
+            return f"\x00{len(_p) - 1}\x00"
+
+        s2 = re.sub(r"!?\[[^\]]*\]\([^)]+\)", _protect, s)
+        s2 = re.sub(r"https?://\S+", _protect, s2)
+        s2 = re.sub(r"`[^`]+`", _protect, s2)
+        # 行内公式 $…$ 与单行注释 <!-- … --> 也进保护区（\tag 只在 $$ 块里才改；注释永远不改）
+        s2 = re.sub(r"(?<!\\)\$(?!\$)[^$\n]+?\$", _protect, s2)
+        s2 = re.sub(r"<!--.*?-->", _protect, s2)
+        for rid, pat, repl in FIXES:
+            if rid in active:
+                s2 = re.sub(pat, repl, s2)
+        for i, p in enumerate(protected):
+            s2 = s2.replace(f"\x00{i}\x00", p)
+        out.append(s2)
+    return "\n".join(out)
+
+
+def _is_fixable(rule_id: str) -> bool:
+    from ..rules import get
+
+    try:
+        return get(rule_id).fixable
+    except KeyError:
+        return False
