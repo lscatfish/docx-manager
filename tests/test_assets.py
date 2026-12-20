@@ -62,16 +62,16 @@ def _project(tmp_path: Path) -> Path:
     """一张好图 + 六种坏情况的合成项目。"""
     root = init_project(tmp_path, title="坏资产")
     (root / "assets").mkdir(exist_ok=True)
-    good = _png()
+    good = _png(1200, 800)  # 100 mm 宽下约 305 dpi：够用，不该触发 LOW-RESOLUTION
     (root / "assets" / "good.png").write_bytes(good)
     (root / "assets" / "photo.png").write_bytes(POINTER)  # LFS 指针
     (root / "assets" / "fake.png").write_bytes(_minimal_jpeg())  # 叫 .png 实为 JPEG
     (root / "assets" / "tiny.png").write_bytes(_png(20, 10))  # 低分辨率
-    (root / "assets" / "chart.png").write_bytes(_png())  # 登记的 sha256 故意不对
+    (root / "assets" / "chart.png").write_bytes(_png(1200, 800))  # 登记的 sha256 故意不对
     (root / "assets" / "orphan.svg").write_text(
         '<svg xmlns="http://www.w3.org/2000/svg"/>', encoding="utf-8"
     )
-    (root / "assets" / "stray.png").write_bytes(_png(400, 300))  # 未登记
+    (root / "assets" / "stray.png").write_bytes(_png(1200, 800))  # 未登记
     (root / "assets" / "broken.png").write_bytes(b"\xff\xd8\xff\xe0" + b"\x00" * 200)  # 截断的 JPEG
     body = "\n\n".join(
         f"![{alt}](../assets/{name}){{#fig:{i} width={w}}}"
@@ -196,8 +196,15 @@ def test_each_failure_mode_is_caught(tmp_path: Path):
     got = _assets(tmp_path)
     assert "ASSET/HASH-MISMATCH" in got  # 源图被换过
     assert "ASSET/MEDIA-TYPE-MISMATCH" in got  # 扩展名与内容不符
-    (low,) = got["ASSET/LOW-RESOLUTION"]
+    # 唯一的低分辨率反例是 tiny.png（20×10 px）；fake.png 是最小 JPEG，也低——它是"类型不符"的反例，
+    # LOW-RESOLUTION 现在按 Markdown 的宽度逐处判，所以它也会出现。只断言 tiny 那条在。
+    lows = [d for d in got.get("ASSET/LOW-RESOLUTION", []) if "fig-tiny" in d.message]
+    (low,) = lows
     assert "4 dpi" in low.message and "20×10 px" in low.message, low.message
+    assert not any(
+        "fig-good" in d.message or "fig-chart" in d.message
+        for d in got.get("ASSET/LOW-RESOLUTION", [])
+    ), "够分辨率的图不该报"
     assert "ASSET/UNREGISTERED" in got  # 没登记
     assert "ASSET/UNUSED" in got  # 登记了没人用
     assert not any(r.startswith("CFG/") for r in got), got.keys()  # 清单本身没写错
@@ -286,7 +293,7 @@ def test_good_assets_are_silent(tmp_path: Path):
     """两张合规的图：一条 ASSET 诊断都不该有。"""
     root = init_project(tmp_path, title="好资产")
     (root / "assets").mkdir(exist_ok=True)
-    (root / "assets" / "a.png").write_bytes(_png())
+    (root / "assets" / "a.png").write_bytes(_png(1200, 800))  # 100 mm 宽下约 305 dpi
     import hashlib
 
     (root / "body" / "01_overview.md").write_text(
@@ -294,7 +301,7 @@ def test_good_assets_are_silent(tmp_path: Path):
     )
     (root / "assets.toml").write_text(
         f'schema_version = 1\n\n[[assets]]\nid = "fig-a"\npath = "assets/a.png"\n'
-        f'sha256 = "{hashlib.sha256(_png()).hexdigest()}"\nlicense = "CC-BY-4.0"\nsource = "self-drawn"\n',
+        f'sha256 = "{hashlib.sha256(_png(1200, 800)).hexdigest()}"\nlicense = "CC-BY-4.0"\nsource = "self-drawn"\n',
         encoding="utf-8",
         newline="\n",
     )
@@ -931,3 +938,42 @@ def test_template_that_is_an_lfs_pointer_is_reported_not_crashed(tmp_path: Path,
     assert "templates/base.docx" in ptr, ptr
     assert 'git lfs pull --include="templates/base.docx"' in ptr, ptr  # 最小补拉
     assert "母版被替换" not in out, "真实原因是 LFS 指针，别说成母版被换"
+
+
+def test_low_resolution_uses_width_from_markdown_attribute(tmp_path: Path, capsys):
+    """显示宽度写在 Markdown 的 {width=…} 里时也用来算有效 dpi——以前只认清单登记的 width_mm，
+    没登记的图完全不查，而多数人只在 Markdown 里写宽度。
+    同一张图被不同宽度引用时按每个引用处判（宽的更容易不够）。"""
+    from helpers import _run
+
+    root = init_project(tmp_path, title="Markdown 宽度")
+    (root / "assets").mkdir(exist_ok=True)
+    (root / "assets" / "a.png").write_bytes(_png(300, 200))  # 300 px 宽
+    (root / "assets" / "b.png").write_bytes(_png(300, 200))
+    (root / "assets.toml").write_text(
+        "schema_version = 1\n\n"
+        # a 没登记 width_mm：只能靠 Markdown 的属性
+        '[[assets]]\nid = "fig-a"\npath = "assets/a.png"\nlicense = "proprietary"\n\n'
+        # b 登记了 width_mm = 50，但 Markdown 引用处写的是 100：以引用处为准
+        '[[assets]]\nid = "fig-b"\npath = "assets/b.png"\nlicense = "proprietary"\nwidth_mm = "50"\n',
+        encoding="utf-8",
+        newline="\n",
+    )
+    (root / "body" / "01_overview.md").write_text(
+        "# 概述 {#sec:a}\n\n## 背景 {#sec:b}\n\n"
+        "![甲](../assets/a.png){#fig:a width=40mm}\n\n"  # 300 px @ 40 mm ≈ 190 dpi：够
+        "![乙](../assets/a.png){#fig:b width=100mm}\n\n"  # 300 px @ 100 mm ≈ 76 dpi：不够
+        "![丙](../assets/b.png){#fig:c width=100mm}\n",  # Markdown 100 mm 压过清单的 50：76 dpi 不够
+        encoding="utf-8",
+        newline="\n",
+    )
+    assert _run(["-C", str(root), "lint"]) == 0  # warn 不改退出码
+    out = capsys.readouterr().out
+    lows = [ln for ln in out.splitlines() if "ASSET/LOW-RESOLUTION" in ln]
+    assert len(lows) == 2, lows
+    assert any(
+        ":7 " in ln and "fig-a" in ln and "76 dpi" in ln and "100 mm" in ln for ln in lows
+    ), lows
+    assert any(":9 " in ln and "fig-b" in ln and "100 mm" in ln for ln in lows), lows
+    assert not any(":5 " in ln for ln in lows), "40 mm 那处够用，不该报"
+    assert "Markdown" in lows[0] or "width" in lows[0], lows  # 说明宽度来自哪里

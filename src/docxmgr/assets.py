@@ -248,6 +248,9 @@ class AssetFact:
 @dataclass
 class AssetReport:
     facts: dict[str, AssetFact] = field(default_factory=dict)  # path -> fact
+    width_at: dict[tuple[str, int], str] = field(
+        default_factory=dict
+    )  # (file, line) -> Markdown 的 width
     used_by: dict[str, list[tuple[str, int]]] = field(
         default_factory=dict
     )  # path -> [(file, line)]
@@ -362,6 +365,8 @@ def check_assets(
             rel = _rel(p, root)
             fact_for(p, rel)
             report.used_by.setdefault(rel, []).append((fig.src.file, fig.src.line_start))
+            if getattr(fig, "width", None):
+                report.width_at[(fig.src.file, fig.src.line_start)] = str(fig.width)
 
     # ---- 1b. 每个文件报一次（不是每个引用处报一次）----
     # 同一个 LFS 指针被 3 处引用时以前报 3 条一模一样的 LFS-POINTER，每条建议同一条 pull 命令：
@@ -381,6 +386,7 @@ def check_assets(
             min_dpi=min_dpi,
             min_dpi_origin=min_dpi_origin,
         )
+        _check_resolution(report, rel, c, min_dpi, min_dpi_origin)
 
     # ---- 2. 清单自身：没用到的、没声明许可的 ----
     if am is not None:
@@ -559,26 +565,53 @@ def _check_fact(
                 location=Location(file=manifest_name, line=line_of.get(e.id)),
             )
         )
-    if f.pixels and e is not None and e.width_mm:
-        # 按嵌入宽度算有效 DPI
+    # LOW-RESOLUTION 不在这里判：它取决于每个引用处的显示宽度，见 1b 循环
+
+
+def _check_resolution(
+    report: AssetReport, rel: str, c: Collector, min_dpi: int, min_dpi_origin: str
+) -> None:
+    """按每个引用处的显示宽度算栅格图的有效 dpi（LOW-RESOLUTION）。
+
+    宽度以 Markdown 的 ``{width=120mm}`` 为准，没写才用清单登记的 ``width_mm``。以前只认清单，
+    而多数人只在 Markdown 里写宽度——没登记 width_mm 的图完全不查；同一张图被不同宽度引用时
+    有效 dpi 也不同（宽的那处更容易不够），所以按引用处判。
+    """
+    f = report.facts[rel]
+    e = f.entry
+    if not f.pixels:
+        return
+    for file, line in report.used_by[rel]:
+        w_attr = report.width_at.get((file, line))
+        w_src = "Markdown 的 width"
+        if w_attr is None:
+            w_attr = e.width_mm if e is not None else None
+            w_src = "清单的 width_mm"
+        if not w_attr:
+            continue
         try:
-            w_mm = float(str(e.width_mm).rstrip("%"))
+            w_mm = float(str(w_attr).rstrip("%").removesuffix("mm"))
         except ValueError:
-            w_mm = None
-        dpi = f.pixels[0] / (w_mm / 25.4) if w_mm and w_mm > 0 else None
-        if dpi is not None and dpi < min_dpi:
-            c.add(
-                Diagnostic(
-                    "ASSET/LOW-RESOLUTION",
-                    get("ASSET/LOW-RESOLUTION").default,
-                    f"资产 {e.id} 在 {w_mm:g} mm 宽下仅 {dpi:.0f} dpi（{f.pixels[0]}×{f.pixels[1]} px）"
-                    f"，低于阈值 {min_dpi} dpi（{min_dpi_origin}）",
-                    expected=f"≥ {min_dpi} dpi",
-                    suggestion="换更高分辨率源图，或减小 width_mm；"
-                    "质量要求不同可在 profile 的 [assets.raster] 调 min_dpi",
-                    location=loc,
-                )
+            continue
+        if w_mm <= 0:
+            continue
+        dpi = f.pixels[0] / (w_mm / 25.4)
+        if dpi >= min_dpi:
+            continue
+        who = f"资产 {e.id}" if e is not None else f"图片 {f.path}"
+        c.add(
+            Diagnostic(
+                "ASSET/LOW-RESOLUTION",
+                get("ASSET/LOW-RESOLUTION").default,
+                f"{who} 在 {w_mm:g} mm 宽下仅 {dpi:.0f} dpi（{f.pixels[0]}×{f.pixels[1]} px）"
+                f"，低于阈值 {min_dpi} dpi（{min_dpi_origin}）",
+                expected=f"≥ {min_dpi} dpi",
+                suggestion="换更高分辨率源图，或减小显示宽度；"
+                "质量要求不同可在 profile 的 [assets.raster] 调 min_dpi",
+                context=f"显示宽度来自{w_src}",
+                location=Location(file=file, line=line),
             )
+        )
 
 
 def _unused(c: Collector, e: AssetEntry, manifest_name: str, line: int | None) -> None:
