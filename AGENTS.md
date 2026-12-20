@@ -134,3 +134,10 @@ Shell 是 PowerShell；长输出用 `| Out-File` 存到 `.scratch/` 再 `read`�
   `git show <提交>:<路径>`，要跑旧代码用 `git worktree add .scratch/wt <提交>`**，主工作区的 HEAD
   在有子代理运行时绝不离开分支。每次操作后 `git rev-parse --short HEAD` + `git branch --show-current`
   核对，detached 就是不对。
+- **`git add` 报 "The following paths are ignored" 就是在告诉你提交是残缺的——停下来看**（2026-12-21 02:30）：
+  我加的仓库级 `**/review/` 本意是忽略项目产物目录，却把源码目录 `src/docxmgr/review/` 也忽略了；
+  `git add` 明明报了，我没当回事，提交里只有测试没有读取器。本地测试能过是因为文件在磁盘上，
+  干净检出会全红。规则：① 仓库级 `.gitignore` 不写可能与源码目录同名的规则（产物目录由各项目
+  自己的 `.gitignore` 管）；② `git add` 后看 `git status --short`，该出现的 `A` 没出现就是被忽略；
+  ③ 大改动提交后用一次性 worktree 从 HEAD 干净检出跑一遍测试
+  （`git worktree add .scratch/wt HEAD` → `PYTHONPATH=wt/src pytest` → `worktree remove`）。
