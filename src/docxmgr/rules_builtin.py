@@ -420,7 +420,7 @@ for rid, title, desc, kw in _rows(
         (
             "TEXT/TERM-FORBIDDEN",
             "禁用词",
-            "命中项目禁用词表（如“课题组”）",
+            "命中项目禁用词表（词表由项目 overrides 提供；核心不预置任何具体词）",
             {"category": "TEAM", "layer": "project"},
         ),
         (

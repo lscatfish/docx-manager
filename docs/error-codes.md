@@ -153,26 +153,26 @@
 | `STRUCT/TABLE-COLUMN-COUNT` | 表格列数不一致 | error | info | TOOL | core |  | active | 某行列数与表头不一致（解析器会静默截断多出的列） |
 | `STRUCT/TABLE-NO-HEADER` | 表格无表头 | error | info | TOOL | core |  | active | 管道表必须有表头行与分隔行 |
 | `TEXT/ABBREV-FIRST-USE` | 缩写首现未给全称 | warn | info | TEAM | project |  | planned | 已知缩写首次出现应在窗口内给出全称 |
-| `TEXT/CAPTION-SPACING` | 题注编号间距 | error | info | TEMPLATE | profile |  | planned | 题注编号与标题之间恰好一个空格，编号内部无空格 |
-| `TEXT/DASH` | 破折号 | error | info | TEAM | profile | ✓ | planned | 中文破折号为“——” |
+| `TEXT/CAPTION-SPACING` | 题注编号间距 | error | info | TEMPLATE | profile |  | active | 题注编号与标题之间恰好一个空格，编号内部无空格 |
+| `TEXT/DASH` | 破折号 | error | info | TEAM | profile | ✓ | active | 中文破折号为“——” |
 | `TEXT/DOUBLE-SPACE` | 连续空格 | warn | info | TOOL | core | ✓ | active | 正文中出现连续空格 |
-| `TEXT/ELLIPSIS` | 省略号 | error | info | TEAM | profile | ✓ | planned | 中文省略号为“……” |
+| `TEXT/ELLIPSIS` | 省略号 | error | info | TEAM | profile | ✓ | active | 中文省略号为“……” |
 | `TEXT/EMPTY-PHRASE` | 空洞修饰 | warn | info | TEAM | project |  | planned | “具有重要意义/效果良好/极大提升”等 |
-| `TEXT/HARD-WRAP` | 中文段落硬折行 | info | info | TOOL | core |  | planned | 一段一逻辑块，不要把全篇重折行（避免整页 diff） |
+| `TEXT/HARD-WRAP` | 中文段落硬折行 | info | info | TOOL | core |  | active | 一段一逻辑块，不要把全篇重折行（避免整页 diff） |
 | `TEXT/INTERNAL-IDENTIFIER` | 内部标识符 | warn | info | TEAM | project |  | planned | 代码字段名/内部命名进入正文 |
-| `TEXT/NUMBER-GROUPING` | 长数字分组 | error | info | TEAM | profile |  | planned | ≥5 位整数用英文逗号每三位分组；排除年份/标准号/版本号/文件名/引用键/小数/编号 |
-| `TEXT/PARA-LENGTH` | 段落过长 | info | info | TEAM | project |  | planned | 段落字数超过阈值 |
+| `TEXT/NUMBER-GROUPING` | 长数字分组 | error | info | TEAM | profile |  | active | ≥5 位整数用英文逗号每三位分组；排除年份/标准号/版本号/文件名/引用键/小数/编号 |
+| `TEXT/PARA-LENGTH` | 段落过长 | info | info | TEAM | project |  | active | 段落字数超过阈值 |
 | `TEXT/PERSON` | 人称 | warn | info | TEAM | project |  | planned | 命中项目人称词表 |
 | `TEXT/PLACEHOLDER-NUMBER` | 占位编号 | error | info | TOOL | core |  | planned | “图 2-X”“表 2-Y”等占位编号不应出现在成稿 |
 | `TEXT/PLACEHOLDER-TEXT` | 占位/待补文字 | error | info | TEAM | project |  | active | “待写/缺口/素材见某文件/待重新截图”等工作标记不应进入正文 |
 | `TEXT/PUNCT-FULLWIDTH` | 半角标点 | error | info | TEAM | profile | ✓ | active | 中文语境下逗号/句号/分号/冒号应为全角（文献条目、代码、公式、URL 豁免） |
 | `TEXT/QUOTE-STRAIGHT` | 直引号 | error | info | TEAM | profile | ✓ | active | 中文语境应使用弯引号“”‘’ |
-| `TEXT/RANGE-TILDE` | 数值范围连接号 | error | info | TEAM | profile | ✓ | planned | 量值范围用“～” |
+| `TEXT/RANGE-TILDE` | 数值范围连接号 | error | info | TEAM | profile | ✓ | active | 量值范围用“～” |
 | `TEXT/REVIEW-ONLY` | 审阅意见（不判错） | info | info | TEAM | project |  | planned | 每句有依据/数字标来源/先整机再局部/先述趋势再解释——仅产审阅意见 |
-| `TEXT/SPACE-UNIT` | 数值与单位间距 | error | info | TEAM | profile | ✓ | planned | 数值与字母单位之间恰好一个空格；%° 前不留空 |
+| `TEXT/SPACE-UNIT` | 数值与单位间距 | error | info | TEAM | profile | ✓ | active | 数值与字母单位之间恰好一个空格；%° 前不留空 |
 | `TEXT/SPACE-ZH-EN` | 中英文间空格 | error | info | TEAM | profile | ✓ | active | 中文与数字/英文之间不加空格 |
 | `TEXT/TERM-CONSISTENT` | 术语不统一 | error | info | TEAM | project |  | planned | 同义异名应统一为首选术语 |
-| `TEXT/TERM-FORBIDDEN` | 禁用词 | error | info | TEAM | project |  | planned | 命中项目禁用词表（如“课题组”） |
+| `TEXT/TERM-FORBIDDEN` | 禁用词 | error | info | TEAM | project |  | planned | 命中项目禁用词表（词表由项目 overrides 提供；核心不预置任何具体词） |
 | `TEXT/TRAILING-SPACE` | 行尾空格 | warn | info | TOOL | core | ✓ | active | 行尾有多余空格 |
 | `TEXT/VAGUE-WORDS` | 模糊词 | warn | info | TEAM | project |  | planned | “可能/大概/或许/估计”等需复核 |
 | `XREF/BROKEN-LINK` | 链接目标不存在 | error | info | TOOL | core |  | planned | 相对链接指向的文件不存在 |

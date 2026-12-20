@@ -191,7 +191,7 @@ def test_figure_caption_then_table_caption_have_gap_without_empty_para(env):
 
 
 def test_heading_number_has_separator_before_title(env):
-    """旧缺陷 #6（"3.3Simulink模型""附录B电控"）在本项目也真发生过（目录显示 `1Overview`）：
+    """旧缺陷 #6（标题编号与文字粘连，如 "3.3某模型""附录B电控"）在本项目也真发生过（目录显示 `1Overview`）：
     标题 label = 编号 + 分隔符 + 文字，编号与文字不得粘连。"""
     proj, root = env
     md = "# 一章 {#sec:a}\n\n## 一节 {#sec:b}\n\n### 一条 {#sec:c}\n"
