@@ -165,6 +165,34 @@ def set_table_layout_fixed(table: Table, total_width: Length) -> None:
     tblPr.append(el("w:tblW", **{"w:w": int(total_width.twips), "w:type": "dxa"}))
 
 
+LAYOUT_TABLE_KINDS = ("figure-group",)
+
+
+def mark_layout_table(table: Table, kind: str) -> None:
+    """给布局表格打标记（w:tblCaption = "docxmgr:<kind>"）：它不是内容表格——图组用它做并排。
+
+    verify 按标记跳过三线表 / 表头检查，图题紧随其后也算相邻；Word 的"表格标题"属性对读者不可见。
+    """
+    if kind not in LAYOUT_TABLE_KINDS:
+        raise ValueError(f"未知的布局表格类型 {kind!r}")
+    tblPr = table._tbl.tblPr
+    remove_children(tblPr, "w:tblCaption")
+    tblPr.append(el("w:tblCaption", **{"w:val": f"docxmgr:{kind}"}))
+
+
+def layout_table_kind(table_or_tbl) -> str | None:
+    """布局表格的类型标记；不是布局表格返回 None。接受 python-docx Table 或 <w:tbl> 元素。"""
+    tbl = table_or_tbl._tbl if hasattr(table_or_tbl, "_tbl") else table_or_tbl
+    tblPr = tbl.find(qn("w:tblPr"))
+    if tblPr is None:
+        return None
+    cap = tblPr.find(qn("w:tblCaption"))
+    if cap is None:
+        return None
+    v = cap.get(qn("w:val")) or ""
+    return v.removeprefix("docxmgr:") if v.startswith("docxmgr:") else None
+
+
 def set_row_height(row, height: Length, *, exact: bool = False) -> None:
     trPr = row._tr.get_or_add_trPr()
     remove_children(trPr, "w:trHeight")

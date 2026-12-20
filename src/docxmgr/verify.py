@@ -15,6 +15,7 @@ from docx.oxml.ns import qn
 from . import rules_builtin
 from .diagnostics import Collector, Diagnostic, Location, Severity
 from .md.model import Document, Equation, Figure, FigureGroup
+from .render.docx_writer import layout_table_kind
 
 
 @dataclass
@@ -312,6 +313,8 @@ def verify_docx(
     tables = d.tables
     stats["tables"] = len(tables)
     for ti, t in enumerate(tables, 1):
+        if layout_table_kind(t) is not None:
+            continue  # 布局表格（图组并排）：不是内容表格，不查三线表 / 表头
         tloc = _doc_loc("tbl", ti)
 
         # 三线表的真实线宽在**单元格**边框（tcBorders）上：首行单元格的 top = 顶线，首行单元格的 bottom = 表头下线，
@@ -562,9 +565,16 @@ def _caption_adjacency(d, project, c: Collector) -> None:
         kind, n_ = body_idx.get(id(p._p), ("p", 0))
         p_loc = _doc_loc(kind, n_) if n_ else _doc_part_loc()
         if sid == "FigureCaption":
-            # 上一段应是图（drawing）或图组子题
+            # 上一段应是图（drawing）或图组子题；图组总题的上一个 body 元素是布局表格（并排子图），也算相邻
             prev = paras[i - 1] if i > 0 else None
-            if prev is not None:
+            prev_el = p._p.getprevious()
+            if (
+                prev_el is not None
+                and prev_el.tag == qn("w:tbl")
+                and layout_table_kind(prev_el) == "figure-group"
+            ):
+                pass
+            elif prev is not None:
                 psid = prev.style.style_id if prev.style is not None else ""
                 if not (
                     prev._p.findall(".//" + qn("w:drawing"))

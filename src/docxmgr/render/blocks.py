@@ -55,6 +55,7 @@ from .docx_writer import (
     add_tab_stop_right_at,
     el,
     get_or_add,
+    mark_layout_table,
     run_preserve_space,
     set_cant_split,
     set_cell_borders,
@@ -489,44 +490,68 @@ def _insert_image(
     return inline
 
 
+def _caption_with_bookmark(
+    ctx: RenderContext, cap: Paragraph, label: str, caption, cid: str | None
+) -> None:
+    """题注：编号 run + 题注文字；书签只包编号 run——REF 域回显"图1.2"而不带题注文字。
+
+    以前书签包整段：正文 `[@fig:x]（a）中` 显示成 `图1.2 某某整机模型与原型实物（a）中`（真实项目用眼睛看
+    PDF 才发现）。公式早就是只包编号 run。没有编号（label 为空）时退回包整段，引用仍有落点。
+    """
+    r = cap.add_run(label + " ") if label else None
+    _inlines(ctx, cap, caption)
+    if not cid:
+        return
+    name = ctx.bookmark(cid)
+    if r is not None:
+        _bookmark_around_run(ctx, r, name)
+    else:
+        add_bookmark(cap, name, ctx.next_bookmark)
+        ctx.next_bookmark += 1
+
+
 def _figure(ctx: RenderContext, f: Figure, container) -> Paragraph:
     p = _add_par(ctx, "figure", container=container)
     _insert_image(ctx, p, f)
     cap = _add_par(ctx, "figure.caption", container=container)
-    if f.label:
-        cap.add_run(f.label + " ")
-    _inlines(ctx, cap, f.caption)
-    if f.id:
-        add_bookmark(cap, ctx.bookmark(f.id), ctx.next_bookmark)
-        ctx.next_bookmark += 1
+    _caption_with_bookmark(ctx, cap, f.label or "", f.caption, f.id)
     return p
 
 
 def _figure_group(ctx: RenderContext, g: FigureGroup, container) -> Paragraph:
-    per_row = int(ctx.layout.get("figure_group", {}).get("per_row", 2))
+    """图组：无边框表格做并排布局，每行 per_row 张（profile [layout.figure_group].per_row，默认 2）。
+    每格 = 子图段落 + 子图题段落；总题在表后。以前每行一张图上下排（注释写着"阶段 2 后期用表格实现"一直没做）。
+    子图题：alt 文本若以"（a）"等开头则不再加；否则加 sublabel_pattern（默认"（{sub}）"）。"""
+    per_row = max(1, int(ctx.layout.get("figure_group", {}).get("per_row", 2)))
     items = g.items
-    # 每行一张图（并排布局在阶段 2 后期用表格实现；先把子图与子标做对）
+    fg_cfg = ctx.layout.get("figure_group", {})
+    pat = fg_cfg.get("sublabel_pattern", "（{sub}）")
+    nrows = (len(items) + per_row - 1) // per_row
+    host = _target_container(ctx, container)
+    tbl = host.add_table(rows=nrows, cols=per_row)
+    tbl.alignment = WD_TABLE_ALIGNMENT.CENTER
+    set_table_borders_none(tbl)
+    set_table_layout_fixed(tbl, ctx.page_width)
+    mark_layout_table(tbl, "figure-group")  # verify 据此不当成内容表格（三线表 / 表题）检查
+    cell_w = Length(int(ctx.page_width / per_row))
+    sub_style = ctx.style("figure.subcaption")
     for i, f in enumerate(items):
-        p = _add_par(ctx, "figure", container=container)
-        _insert_image(ctx, p, f, max_w=Length(int(ctx.page_width / per_row) - Mm(4)))
-        sub = chr(ord("a") + i)
-        pat = ctx.layout.get("figure_group", {}).get("sublabel_pattern", "（{sub}）")
-        # 子标：alt 文本若以"（a）"等开头则不再加；否则加 sublabel
+        r, cidx = divmod(i, per_row)
+        cell = tbl.cell(r, cidx)
+        cell.width = cell_w
+        p = cell.paragraphs[0]
+        p.style = ctx.doc.styles[ctx.style("figure")]
+        p.alignment = WD_ALIGN_PARAGRAPH.CENTER
+        _insert_image(ctx, p, f, max_w=Length(int(ctx.page_width / per_row) - Mm(6)))
+        sub_par = cell.add_paragraph(style=sub_style)
+        sub_par.alignment = WD_ALIGN_PARAGRAPH.CENTER
         cap_text = "".join(getattr(c, "text", "") for c in f.caption)
-        if re.match(r"^\s*[（(][a-z][)）]", cap_text):
-            sub_par = _add_par(ctx, "figure.subcaption", container=container)
-            _inlines(ctx, sub_par, f.caption)
-        else:
-            sub_par = _add_par(ctx, "figure.subcaption", container=container)
-            sub_par.add_run(pat.format(sub=sub) + " ")
-            _inlines(ctx, sub_par, f.caption)
+        if not re.match(r"^\s*[（(][a-z][)）]", cap_text):
+            sub_par.add_run(pat.format(sub=chr(ord("a") + i)) + " ")
+        _inlines(ctx, sub_par, f.caption)
+    # 不满的格子留空段落（add_table 已给每格一个空段）
     cap = _add_par(ctx, "figure.caption", container=container)
-    if g.label:
-        cap.add_run(g.label + " ")
-    _inlines(ctx, cap, g.caption)
-    if g.id:
-        add_bookmark(cap, ctx.bookmark(g.id), ctx.next_bookmark)
-        ctx.next_bookmark += 1
+    _caption_with_bookmark(ctx, cap, g.label or "", g.caption, g.id)
     return cap
 
 
@@ -539,12 +564,7 @@ def _table(ctx: RenderContext, t: MdTable, container) -> Table:
     c = _target_container(ctx, container)
     if t.caption:
         cap = _add_par(ctx, "table.caption", container=container)
-        if t.label:
-            cap.add_run(t.label + " ")
-        _inlines(ctx, cap, t.caption)
-        if t.id:
-            add_bookmark(cap, ctx.bookmark(t.id), ctx.next_bookmark)
-            ctx.next_bookmark += 1
+        _caption_with_bookmark(ctx, cap, t.label or "", t.caption, t.id)
     table = c.add_table(rows=nrows, cols=ncols)
     table.alignment = WD_TABLE_ALIGNMENT.CENTER
     table.autofit = False
