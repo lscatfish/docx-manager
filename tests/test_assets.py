@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import json
 import struct
 import zlib
 from pathlib import Path
@@ -307,3 +308,99 @@ def test_good_assets_are_silent(tmp_path: Path):
     ]
     check_assets(proj, docs, c)
     assert [d.format_text() for d in c.items if d.rule_id.startswith("ASSET/")] == []
+
+
+# ---------------- docxmgr assets list / check / deps ----------------
+
+
+def _bad_project(tmp_path: Path) -> Path:
+    """复用 test_assets 的合成项目：一张 LFS 指针 + 一张缺失 + 一张登记了没人用。"""
+    import test_assets
+
+    return test_assets._project(tmp_path)
+
+
+def test_assets_list_shows_state_per_part(tmp_path: Path, capsys):
+    from helpers import _run
+
+    root = _bad_project(tmp_path)
+    assert _run(["-C", str(root), "assets", "list"]) == 0
+    out = capsys.readouterr().out
+    assert "body/01_overview.md" in out
+    assert "asset fig-photo  [LFS 指针（本体未拉取）]" in out, out
+    assert "assets/nope.png  （未登记）  [不存在]" in out, out
+    assert "asset fig-orphan  assets/orphan.svg" in out, out  # 登记了没人用
+    assert "（未登记）  [未登记]" not in out, "同一行不说两遍"
+
+
+def test_assets_deps_gives_minimal_pull_command(tmp_path: Path, capsys):
+    """任务书：指定范围的素材拉取——只拉缺的，不拉全库。"""
+    from helpers import _run
+
+    root = _bad_project(tmp_path)
+    assert _run(["--format", "json", "-C", str(root), "assets", "deps"]) == 0
+    data = json.loads(capsys.readouterr().out)
+    assert data["need_pull"] == ["assets/photo.png"], data["need_pull"]
+    assert data["pull_command"] == 'git lfs pull --include="assets/photo.png"', data["pull_command"]
+    assert data["registered_unused"] == ["assets/orphan.svg"]
+    by = {a["path"]: a for a in data["assets"]}
+    assert (
+        by["assets/photo.png"]["state"] == "pointer"
+        and by["assets/photo.png"]["asset_id"] == "fig-photo"
+    )
+    assert by["assets/nope.png"]["state"] == "missing"
+    assert by["assets/good.png"]["state"] == "ok"
+
+
+def test_assets_markdown_only_does_not_touch_disk_state(tmp_path: Path, capsys):
+    """仅看 Markdown：不报告 LFS 指针 / 不存在——新人没拉 LFS 时也能先知道要哪些东西。"""
+    from helpers import _run
+
+    root = _bad_project(tmp_path)
+    assert _run(["--format", "json", "-C", str(root), "assets", "deps", "--markdown-only"]) == 0
+    data = json.loads(capsys.readouterr().out)
+    assert data["markdown_only"] is True
+    assert data["need_pull"] == [] and data["pull_command"] is None
+    assert all(a["state"] == "unknown" for a in data["assets"]), data["assets"]
+    assert {a["path"] for a in data["assets"]} >= {"assets/photo.png", "assets/nope.png"}
+
+
+def test_assets_check_exit_code_follows_diagnostics(tmp_path: Path, capsys):
+    from helpers import _run
+
+    root = _bad_project(tmp_path)
+    assert _run(["-C", str(root), "assets", "check"]) == 1
+    assert "ASSET/LFS-POINTER" in capsys.readouterr().out
+    # 删掉 Markdown 里的坏引用后应退出 0：只剩没人用的 fig-orphan（info）
+    (root / "body" / "01_overview.md").write_text(
+        "# 概述 {#sec:a}\n\n## 背景 {#sec:b}\n\n![好图](../assets/good.png){#fig:0 width=100mm}\n",
+        encoding="utf-8",
+    )
+    assert _run(["-C", str(root), "assets", "check"]) == 0
+
+
+def test_assets_part_filter_and_bad_part(tmp_path: Path, capsys):
+    from helpers import _run
+
+    root = _bad_project(tmp_path)
+    part_id = next(
+        p.id for p in load(root)[1].manifest.parts if p.source and p.source.startswith("body/")
+    )
+    assert _run(["-C", str(root), "assets", "list", "--part", part_id]) == 0
+    assert "body/01_overview.md" in capsys.readouterr().out
+    assert _run(["-C", str(root), "assets", "list", "--part", "no-such-part"]) == 3
+    assert "没有匹配到任何部件" in capsys.readouterr().err
+
+
+def test_assets_without_subcommand_is_usage_error(tmp_path: Path, capsys):
+    from helpers import _run
+
+    assert _run(["-C", str(_bad_project(tmp_path)), "assets"]) == 3
+    assert "用法" in capsys.readouterr().err
+
+
+def test_assets_is_no_longer_a_stub():
+    """占位命令表里不该再有 assets。"""
+    import docxmgr.commands.stubs as stubs
+
+    assert not hasattr(stubs, "register_assets")

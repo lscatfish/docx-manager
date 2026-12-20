@@ -1,4 +1,8 @@
-"""占位命令（阶段 2+ 实现）：lint / build / verify / assets / review / versions。"""
+"""占位命令（后续阶段实现）：review / versions。
+
+lint / build / verify / assets 已实现，各自在 commands/ 下的同名模块里；这里不再留它们的占位函数，
+免得被误接回去。
+"""
 
 from __future__ import annotations
 
@@ -35,10 +39,6 @@ def register_build(sub: argparse._SubParsersAction) -> None:
 
 def register_verify(sub: argparse._SubParsersAction) -> None:
     _stub("verify", "源稿 / DOCX / PDF 三级验收", sub)
-
-
-def register_assets(sub: argparse._SubParsersAction) -> None:
-    _stub("assets", "资源清单：list / check / deps", sub, project=True)
 
 
 def register_review(sub: argparse._SubParsersAction) -> None:
