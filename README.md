@@ -2,11 +2,11 @@
 
 > **Markdown 为唯一主稿的 Word 报告管理器。** 多人 + AI 协作写技术报告：受限 Markdown 进 Git 审核合并 → 构建成样式稳定的 DOCX/PDF → 队友用 Word 审阅 → 三方核对回收成候选补丁，人批准后合回 Markdown。
 >
-> 状态：**阶段 5 已完成**：`lint`/`build`/`verify`/`assets`/`review` 已实现；阶段 0/2/3/4 已打 tag（`stage-0`、`stage-2`、`stage-3`、`stage-4`），`stage-5` 随本阶段报告打上。
+> 状态：**阶段 0–6 全部完成**：`lint`/`build`/`verify`/`assets`/`review` 已实现；真实 5 章报告（74 页）与第二项目（全新环境只装 wheel）都跑通。tag `stage-0`、`stage-2`…`stage-6`。库可独立迁移（wheel 只含 `docxmgr/`）。
 
 - [写作指南（一页）](docs/authoring-guide.md) · [受限 Markdown 规格](docs/markdown-spec.md) · [错误编号表](docs/error-codes.md) · [CLI 参考](docs/cli.md)
 - 设计决策：[ADR 列表](docs/decisions/) · 规范登记：[rule-registry](docs/rule-registry.md) · 资源与 LFS：[assets-and-lfs](docs/assets-and-lfs.md)
-- 阶段报告：[阶段 0 勘察](docs/stage-0/README.md) · [阶段 1](docs/stage-1/README.md) · [阶段 2](docs/stage-2/README.md) · [阶段 3](docs/stage-3/README.md) · [阶段 4](docs/stage-4/README.md)
+- 阶段报告：[阶段 0 勘察](docs/stage-0/README.md) · [阶段 1](docs/stage-1/README.md) · [阶段 2](docs/stage-2/README.md) · [阶段 3](docs/stage-3/README.md) · [阶段 4](docs/stage-4/README.md) · [阶段 5](docs/stage-5/README.md) · [阶段 6 试点与推广](docs/stage-6/README.md)
 - 代理操作手册（硬约束与工作流）：[AGENTS.md](AGENTS.md) · [工作日志](docs/work-log.md)
 
 ## 安装（uv，Python 3.14）
@@ -43,7 +43,7 @@ uv run docxmgr review export      # 登记审阅基线；import 归档来稿、c
 ## 开发
 
 ```bash
-uv run pytest -q          # 260 passed（另 4 条需要 Word，-m word）
+uv run pytest -q          # 283 passed（另 4 条需要 Word，-m word）
 uv run ruff check . && uv run ruff format --check .
 ```
 

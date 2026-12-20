@@ -1,6 +1,6 @@
 [project]
 name = "docx-manager"
-version = "0.1.0"
+version = "0.2.0"
 description = "Markdown 为唯一主稿的 Word 报告管理器：受限 Markdown → DOCX/PDF，含校验、资产清单与 Word 来稿回收"
 readme = "README.md"
 requires-python = ">=3.14"

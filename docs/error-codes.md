@@ -23,8 +23,6 @@
 - `--format text`（默认）/ `json`（含 `schema_version`、`summary`、每条的 `origin` 来源层）/ `github`（Actions 注解）。
 - 排序稳定（文件 → 页 → 行 → 列 → 规则），便于金样比对。
 
-## 3. 规则目录
-
 | 规则 ID | 标题 | 默认 | 最低 | 类别 | 层 | 可修复 | 状态 | 说明 |
 |---|---|---|---|---|---|---|---|---|
 | `ASSET/CONVERT-FAILED` | SVG 转换失败 | error | info | TOOL | core |  | active | resvg 无法把 SVG 转成 PNG 后备 |
@@ -53,6 +51,7 @@
 | `BIB/TOO-FEW` | 参考文献数量不足 | warn | info | TEMPLATE | project |  | planned | 少于 profile 要求的最少篇数 |
 | `BIB/UNKNOWN-KEY` | 未知文献键 | error | info | TOOL | core |  | active | [@key] 在参考文献清单中不存在 |
 | `BIB/UNUSED` | 未被引用的文献 | info | info | TOOL | profile |  | planned | 条目未被正文引用 |
+| `BUILD/PDF-FAILED` | PDF 导出失败 | error | info | TOOL | core |  | active | 要求了 --pdf 但渲染后端没出 PDF（Word / LibreOffice 缺失或启动失败）；消息带后端给的原因 |
 | `CFG/DUP-ASSET-ID` | 资产 ID 重复 | error | error | TOOL | core |  | active | assets.toml 的 id 必须唯一 |
 | `CFG/DUP-PART-ID` | 部件 ID 重复 | error | error | TOOL | core |  | active | [[parts]] 的 id 必须全项目唯一 |
 | `CFG/FILE-NOT-FOUND` | 文件不存在 | error | error | TOOL | core |  | active | 清单引用的 source/template/profile/资产文件不存在 |

@@ -2327,3 +2327,100 @@ uv run docxmgr schema export --only document
   列的工具 / Python / 平台版本、模板 sha256、profile 版本、源码 git 状态都还没有；各阶段计时
   已有（`--debug`），只是没有独立的 `--timings` 选项；ADR 003 的 pandoc 公式兜底还没接入
   （公式只走 Office 的 `MML2OMML.XSL`）。
+
+## 16. 阶段 6 新增（2026-12-21，试点暴露的缺口）
+
+本节的转录全部来自下面的实跑（`.scratch/gen_cli16.py`），不是手写的。
+
+### 16.1 `path_base = "assets"`：图片路径相对资源目录
+
+图集中放在一个目录、Markdown 里写相对它的路径——真实项目最自然的约定。以前只有 `file`（相对 .md）/ `root`（相对项目根），
+清单的 `assets.root` 在路径解析里没人读。现在多一个取值 `assets`：路径相对 `assets.root`。
+
+```toml
+[assets]
+manifest = "assets.toml"
+root = "Materials/图片"
+path_base = "assets"      # file = 相对 .md；root = 相对项目根；assets = 相对 root
+```
+
+两个调用点（对账层 / 渲染层）共用一个解析函数；写错取值是 `CFG/SCHEMA`（退出 3），不静默当 `file`。
+
+实跑（样例项目，图搬到 `img/sub/pic.svg`，正文写 `![](sub/pic.svg)`）：
+
+```text
+$ docxmgr -C demo build
+已生成 %TEMP%\AppData\Local\Temp\cli16-ldv2ldfk\build\path-base.docx
+→ 退出码 0；DOCX 里 media 2 个
+```
+
+### 16.2 页眉占位 `{{part}}` / `{{chapter}}`
+
+模板规格 `[header]` 的文字里可以写占位，渲染时按节替换；页眉页脚按 Word 的链接语义处理——各节默认共享母版的，
+替换结果和上一节不同时才断链（页脚的页码域因此保留）。
+
+| 占位 | 替换成 |
+|---|---|
+| `{{part}}` | 部件标题；没有就用文档标题。**不再退到部件 id**（以前 5 章的页眉全是目录那节的 `toc`） |
+| `{{chapter}}` | 该部件第一个一级标题的文字（每章一个节即可） |
+| `{{page}}` | PAGE 域（页脚用） |
+
+不用 STYLEREF 域：域代码里的样式名要和 Word 运行时的本地化名一致（中文 Word 是“标题 1”），中英文 Word 不通用——实测三种写法全报错。
+
+### 16.3 封面字段带标签、值可为列表
+
+比赛封面是“作品名称：… / 参赛队员：…（两行）”这种固定字段。profile `[cover]` 里给字段加 `label`，字段值放项目清单 `[meta]`：
+
+```toml
+# profile.toml（私有：extends 内置 profile，只覆盖 [cover]）
+[cover]
+title_key = "contest"
+
+[[cover.fields]]
+key = "work"
+style = "cover.field"
+label = "作品名称"
+
+[[cover.fields]]
+key = "author"
+style = "cover.field"
+label = "参赛队员"
+```
+
+```toml
+# document.toml
+[meta]
+contest = "第十二届全国大学生机械创新设计大赛数字孪生设计挑战赛"
+work = "数智虾夷扇贝自动化初加工一体机"
+author = ["成员甲、成员乙、成员丙", "成员丁、成员戊、成员己"]   # 列表 → 每项一段，后续行对齐不重复标签
+```
+
+`label_sep` 默认 `：`。`[meta]` 的值允许字符串列表（dict 仍不允许）。
+
+### 16.4 `-C` 下的相对路径
+
+命令行里的相对路径统一按 `-C` 的目录解析（没给 `-C` 就是当前目录）；绝对路径原样。
+以前 `verify --docx`、`build -o`、`template build` 的 `spec` / `-o` 按当前目录解析，和 `lint` / `build` 的源稿不是一个基准。
+
+实跑（从仓库根调用，`-C` 指到项目，`--docx` 写相对路径）：
+
+```text
+$ docxmgr -C demo verify --docx build/<id>.docx --levels docx
+未验证项：
+  - source 级（未要求）
+  - pdf 级（未要求）
+→ 退出码 0
+```
+
+（以前报“不存在”，只能传绝对路径。）
+
+### 16.5 `--pdf` 没出 PDF 时：`BUILD/PDF-FAILED` 带原因
+
+渲染后端没出 PDF 时报一条 `BUILD/PDF-FAILED`（error），消息带后端给的原因；缺可选依赖时直接说装哪个：
+
+```text
+BUILD/PDF-FAILED: 要求了 --pdf 但 PDF 未生成：PDF 渲染（无可用渲染后端。word: 缺少可选依赖 win32com：安装 docx-manager[word]（pywin32，仅 Windows））
+```
+
+DOCX 仍写出（PDF 失败不连累 DOCX）。可选依赖：`docx-manager[svg]`（resvg-py）、`[pdf]`（pypdfium2）、`[word]`（pywin32，仅 Windows）；仓库开发环境对应 `uv sync --extra svg|pdf|word`。
+
