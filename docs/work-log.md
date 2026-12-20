@@ -64,13 +64,16 @@ O14 部分处理、6 条仍开放 → `docs/open-questions.md` 新增 Q17–Q23�
 规则写进 AGENTS §6：有子代理运行时主工作区 HEAD 不离开分支；看旧提交用 `git show`，跑旧代码用
 `git worktree add .scratch/wt`。那个核查后来用一次性 worktree（`.scratch/wt`）安全地重做了（`.scratch/fmt_history.py`，主工作区 HEAD 全程不动）：`stage-3` 之后 22 个提交里只有 `0f17acd`、`fc8ad6a` 两个格式不对——正是 `apply_patch` 弄坏 `datafiles.py` 缩进的那个和它之后没修复的那个，`a0d85ef` 修回；**没有别的漏网**。
 
-### 下一步
+### 下一步（02:20 更新）
 
-1. 等 `s4-lfs-docs2` 对着 `a0d85ef` 整体重跑转录（已通知；它抓到了归因回归与 off-by-one 两条真缺陷）。
-2. `fc8ad6a` 修了 `bad061c` 引入的归因回归（`w_src` 掉出 `if`），`a0d85ef` 修了同类的缩进错行。
-3. `docs/cli.md` §12 删掉"已知缺陷（待修）"（H9 已修）；`README.md` 的 `201 passed` 刷新为 228。
-4. `docs/stage-4/README.md` 定稿：§7 已知限制里 H9 / gitattributes / 去重三条已修要改；规则数 157 / 114 / 43；测试 228。
-5. 提交 → **tag `stage-4`** → `s4-*` 全部划 done → `timeline_pull` 进阶段 5。
+1. ~~等 `s4-lfs-docs2` 重跑转录~~ → 它已对着 `a491a33` 重跑完 61 段（指纹全部 `a491a33+3a9f`），我独立实跑
+   6 段比对，内容逐字一致。`2a2a40b` 改了配置错时的提示（`assets check` 不再自指"用 assets check 看详情"，
+   `--quiet` 可压），已通知它只重跑配置错场景的转录并定稿 §10 / §11。
+2. ~~`cli.md` / `README`~~ → 已做（`7f07116`）：§12 三处转录重跑、`--part` 一节重写、删"已知缺陷（待修）"、
+   规则 157/114、`README` 228 passed。
+3. ~~`stage-4/README.md` 定稿~~ → 已做（`7f07116`）：数字全部脚本实跑取，缺陷表 12 → 28 条。
+4. **待做**：收子代理摘要 → 抽查 §9（托管取舍）与 §10 → 提交 `assets-and-lfs.md` → **tag `stage-4`** →
+   `s4-*` 全部划 done → `timeline_pull` 进阶段 5。
 
 ## 2026-12-21 00:35 — 阶段 4 代码全部完成；两条待改缺陷；两次"测量错误"的教训
 
