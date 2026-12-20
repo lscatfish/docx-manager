@@ -259,8 +259,7 @@ def _print_list(ns, report, project) -> None:
         if e.path.replace("\\", "/") not in report.used_by
     ]
     if report.partial:
-        unused = []  # 只看了部分部件：不能说谁没人用
-        note(ns, "只看了所选部件：没判定哪些资产没人用（去掉 --part 看全项目）")
+        unused = []  # 只看了部分部件：不能说谁没人用（提示已在 run() 里打过一次，这里不重复）
     if unused:
         print("清单里登记但没人引用：")
         for e in unused:
