@@ -1,11 +1,91 @@
-"""docxmgr build（阶段 2 实现；当前为占位）。"""
+"""docxmgr build：Markdown → DOCX（可选 PDF）。"""
 
 from __future__ import annotations
 
 import argparse
+import sys
+from pathlib import Path
 
-from . import stubs
+from ..commands import note
+from ..diagnostics import Collector, emit
+from ..exitcodes import CONFIG, DIAGNOSTICS, ENVIRONMENT, INTERNAL, OK, USAGE
+from ..project import load_project
+from ..render.backend import RenderBackendError
+from ..render.document import BuildResult, build_project
 
 
 def register(sub: argparse._SubParsersAction) -> None:
-    stubs.register_build(sub)
+    p = sub.add_parser("build", help="Markdown → build/<id>.docx（可选 PDF）")
+    p.add_argument("--pdf", action="store_true", help="同时导出 PDF（需 Word 或 LibreOffice）")
+    p.add_argument(
+        "--backend",
+        choices=("word", "libreoffice", "auto"),
+        default="auto",
+        help="PDF 渲染后端（默认 auto：Word 优先）",
+    )
+    p.add_argument(
+        "-o", "--output", type=Path, help="输出 .docx 路径（默认 build/<project-id>.docx）"
+    )
+    p.add_argument("--strict", action="store_true", help="warn 也视为失败（退出 1）")
+    p.add_argument(
+        "--keep-going", action="store_true", help="有 error 时仍尝试写出产物（默认有 error 不写）"
+    )
+    p.set_defaults(handler=run, needs_project=True)
+
+
+def run(ns: argparse.Namespace) -> int:
+    c = Collector()
+    project = load_project(ns.project_dir, c)
+    if project is None:
+        emit(c, fmt=ns.format, command="build")
+        return CONFIG
+    if c.has_error and not ns.keep_going:
+        # 配置/清单错误：不渲染，避免写出半成品
+        emit(c, fmt=ns.format, command="build")
+        print(
+            "错误：项目配置有 error，未构建（加 --keep-going 强制）", file=sys.stderr
+        ) if ns.format == "text" else None
+        return CONFIG
+
+    out = ns.output or (ns.project_dir / "build" / f"{project.manifest.project_id}.docx")
+    pdf = out.with_suffix(".pdf") if ns.pdf else None
+    try:
+        result: BuildResult = build_project(
+            project, out_docx=out, pdf=pdf, backend=ns.backend, collector=c
+        )
+    except FileNotFoundError as exc:
+        print(f"错误：{exc}", file=sys.stderr)
+        return ENVIRONMENT
+    except RenderBackendError as exc:
+        print(f"错误：{exc}", file=sys.stderr)
+        return ENVIRONMENT
+
+    emit(
+        c,
+        fmt=ns.format,
+        command="build",
+        extra={
+            "output": str(result.docx_path),
+            "pdf": str(result.pdf_path) if result.pdf_path else None,
+            "pages": result.pages,
+            "unverified": result.unverified,
+        },
+    )
+    failed = c.has_error or (ns.strict and c.has_warn)
+    if ns.format == "text":
+        if failed:
+            print("构建完成，但有诊断未通过。", file=sys.stderr)
+        else:
+            note(
+                ns,
+                f"已生成 {result.docx_path}"
+                + (f" 与 PDF（{result.backend}，{result.pages} 页）" if result.pdf_path else ""),
+            )
+            for u in result.unverified:
+                note(ns, f"未验证：{u}")
+    # 有 error 时产物已写出但标明；按 ADR 006 退出 1
+    return DIAGNOSTICS if failed else OK
+
+
+def _unused(*_):  # pragma: no cover
+    return USAGE, INTERNAL

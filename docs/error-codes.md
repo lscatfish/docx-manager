@@ -27,33 +27,36 @@
 
 | 规则 ID | 标题 | 默认 | 最低 | 类别 | 层 | 可修复 | 状态 | 说明 |
 |---|---|---|---|---|---|---|---|---|
-| `ASSET/CONVERTER-MISSING` | 转换器缺失 | error | info | TOOL | core |  | planned | SVG→PNG 需要 resvg-py（可选 extra svg） |
+| `ASSET/CONVERT-FAILED` | SVG 转换失败 | error | info | TOOL | core |  | active | resvg 无法把 SVG 转成 PNG 后备 |
+| `ASSET/CONVERTER-MISSING` | 转换器缺失 | error | info | TOOL | core |  | active | SVG→PNG 需要 resvg-py（可选 extra svg） |
 | `ASSET/HASH-MISMATCH` | 资产哈希不符 | error | info | TOOL | core |  | planned | 资源清单登记的 sha256 与文件不一致（源图被改动） |
-| `ASSET/LFS-POINTER` | LFS 指针 | error | error | TOOL | core |  | planned | 文件内容是 Git LFS 指针而非本体；报告 asset ID、路径、类别与最小补拉命令 |
+| `ASSET/LFS-POINTER` | LFS 指针 | error | error | TOOL | core |  | active | 文件内容是 Git LFS 指针而非本体；报告 asset ID、路径、类别与最小补拉命令 |
 | `ASSET/LOW-RESOLUTION` | 分辨率不足 | warn | info | TOOL | profile |  | planned | 栅格图在显示尺寸下有效 DPI 低于阈值 |
 | `ASSET/MEDIA-TYPE-MISMATCH` | 扩展名与内容不符 | warn | info | TOOL | core |  | planned | 文件魔数与扩展名不一致 |
-| `ASSET/MISSING` | 资产文件缺失 | error | info | TOOL | core |  | planned | 图片/模板文件不存在 |
+| `ASSET/MISSING` | 资产文件缺失 | error | info | TOOL | core |  | active | 图片/模板文件不存在 |
 | `ASSET/NO-LICENSE` | 缺许可信息 | warn | info | TOOL | core |  | planned | 资源清单条目缺 license 字段 |
-| `ASSET/OUTSIDE-ROOT` | 资产越出项目根 | error | info | TOOL | core |  | planned | 图片路径解析后越出项目根目录 |
-| `ASSET/REMOTE-URL` | 远程图片 | error | info | TOOL | core |  | planned | http(s) 图片不会被拉取；资源必须在本地 |
-| `ASSET/SVG-EXTERNAL` | SVG 外部依赖 | warn | info | TOOL | core |  | planned | 外链 CSS/字体/图片、DOCTYPE；渲染环境可能缺失 |
-| `ASSET/SVG-UNSAFE` | SVG 不安全 | error | error | TOOL | core |  | planned | 含 <script>、事件属性、外链脚本、foreignObject、外部实体 |
+| `ASSET/OUTSIDE-ROOT` | 资产越出项目根 | error | info | TOOL | core |  | active | 图片路径解析后越出项目根目录 |
+| `ASSET/REMOTE-URL` | 远程图片 | error | info | TOOL | core |  | active | http(s) 图片不会被拉取；资源必须在本地 |
+| `ASSET/REPLACED-IN-REVIEW` | 来稿替换了图片 | info | info | TOOL | core |  | planned | word/media 里的图与 assets.toml 的 sha256 不同；候选写入 assets/ 不覆盖源图 |
+| `ASSET/SVG-EXTERNAL` | SVG 外部依赖 | warn | info | TOOL | core |  | active | 外链 CSS/字体/图片、DOCTYPE；渲染环境可能缺失 |
+| `ASSET/SVG-UNSAFE` | SVG 不安全 | error | error | TOOL | core |  | active | 含 <script>、事件属性、外链脚本、foreignObject、外部实体 |
 | `ASSET/UNKNOWN-ID` | 未知资产 ID | error | info | TOOL | core |  | planned | 引用的资源清单条目不存在 |
 | `ASSET/UNREGISTERED` | 未登记的资产 | warn | info | TOOL | core |  | planned | 被引用的图片不在资源清单中（缺来源/许可/哈希） |
-| `ASSET/UNSUPPORTED-FORMAT` | 不支持的图片格式 | error | info | TOOL | core |  | planned | 仅支持 png/jpg/jpeg/svg |
+| `ASSET/UNSUPPORTED-FORMAT` | 不支持的图片格式 | error | info | TOOL | core |  | active | 仅支持 png/jpg/jpeg/svg |
 | `ASSET/UNUSED` | 未使用的资产 | info | info | TOOL | core |  | planned | 资源清单条目未被任何部件引用 |
-| `BIB/BAD-TYPE` | 文献类型标识 | error | info | TOOL | profile |  | planned | type 应为 J/M/C/D/R/S/P/N/EB/DB/CP/G/A/CM/DS/PP/Z 之一 |
+| `BIB/BAD-TYPE` | 文献类型标识 | error | info | TOOL | profile |  | active | type 应为 J/M/C/D/R/S/P/N/EB/DB/CP/G/A/CM/DS/PP/Z 之一 |
 | `BIB/BAD-YEAR` | 年份格式 | error | info | TOOL | core |  | planned | year 应为四位整数 |
-| `BIB/DUP-KEY` | 文献键重复 | error | info | TOOL | core |  | planned | references.toml 中 key 重复 |
+| `BIB/DUP-KEY` | 文献键重复 | error | info | TOOL | core |  | active | references.toml 中 key 重复 |
 | `BIB/MISSING-FIELD` | 著录字段缺失 | error | info | NATIONAL | profile |  | planned | 按文献类型必填的字段缺失 |
 | `BIB/ORDER-MISMATCH` | 顺序编码与清单顺序不一致 | info | info | TOOL | profile |  | planned | 顺序编码制按首次引用编号，与清单顺序不同（仅提示） |
 | `BIB/TOO-FEW` | 参考文献数量不足 | warn | info | TEMPLATE | project |  | planned | 少于 profile 要求的最少篇数 |
-| `BIB/UNKNOWN-KEY` | 未知文献键 | error | info | TOOL | core |  | planned | [@key] 在参考文献清单中不存在 |
+| `BIB/UNKNOWN-KEY` | 未知文献键 | error | info | TOOL | core |  | active | [@key] 在参考文献清单中不存在 |
 | `BIB/UNUSED` | 未被引用的文献 | info | info | TOOL | profile |  | planned | 条目未被正文引用 |
 | `CFG/DUP-ASSET-ID` | 资产 ID 重复 | error | error | TOOL | core |  | active | assets.toml 的 id 必须唯一 |
 | `CFG/DUP-PART-ID` | 部件 ID 重复 | error | error | TOOL | core |  | active | [[parts]] 的 id 必须全项目唯一 |
 | `CFG/FILE-NOT-FOUND` | 文件不存在 | error | error | TOOL | core |  | active | 清单引用的 source/template/profile/资产文件不存在 |
 | `CFG/PART-NO-SOURCE` | 角色缺少 source | error | error | TOOL | core |  | active | 需要 Markdown 内容的角色未给出 source |
+| `CFG/PART-SOURCE-MISSING` | 部件源文件缺失 | error | info | TOOL | core |  | active | [[parts]].source 指向的 Markdown 不存在 |
 | `CFG/PATH-ESCAPES-ROOT` | 路径越出项目根 | error | error | TOOL | core |  | active | 路径含 .. 或为绝对路径，越出项目根目录 |
 | `CFG/PROFILE-NOT-FOUND` | profile 不存在 | error | error | TOOL | core |  | active | 内置 profile 名未登记，或 profile 路径不存在 |
 | `CFG/PROFILE-VERSION` | profile 版本 | error | error | TOOL | core |  | active | 清单锁定的 profile 版本与实际不符 |
@@ -63,18 +66,21 @@
 | `CFG/SCHEMA` | 配置文件结构 | error | error | TOOL | core |  | active | TOML 结构不符合 schema：未知键、类型错误、缺必填项、schema_version 不支持 |
 | `CFG/TEMPLATE-HASH-MISMATCH` | 基准模板哈希不符 | error | error | TOOL | core |  | active | 模板文件 sha256 与清单登记不一致（母版被替换或损坏） |
 | `CFG/TOML-SYNTAX` | TOML 语法 | error | error | TOOL | core |  | active | TOML 解析失败 |
+| `CFG/UNKNOWN-RENDERER` | 未知渲染器 | error | info | TOOL | core |  | active | roles.<role>.renderer 不是 markdown/cover/toc/bibliography |
 | `CFG/UNKNOWN-ROLE` | 未知角色 | error | error | TOOL | core |  | active | parts[].role 未在 profile.roles 或项目 roles 中定义 |
 | `DOCX/CAPTION-ADJACENCY` | 题注相邻 | error | info | TEMPLATE | profile |  | planned | 图题在下、表题在上且与图表相邻；同类/异类题注相邻时间距符合 profile |
 | `DOCX/EASTASIA-FONT` | eastAsia 字体 | warn | info | TOOL | core |  | planned | 用到的样式未显式设置 eastAsia 字体（Word 可能回退到错误字体） |
 | `DOCX/EMPTY-PARA-RUN` | 空段堆叠 | error | info | TOOL | core |  | planned | 连续空段 ≥2，或标题/题注/公式附近有空段垫行 |
 | `DOCX/EXTERNAL-LINK` | 外部关系 | error | info | TOOL | core |  | planned | 除 http(s) 超链接外存在外部关系 |
+| `DOCX/FORMAT-DRIFT` | 格式漂移 | warn | info | TOOL | core |  | planned | 来稿段落有效格式（行距/段前后/缩进/字体）偏离基线；默认不采纳但可见。params: kind = style-changed | direct-format | table-format |
 | `DOCX/IMAGE-EMBEDDED` | 图片未真正嵌入 | error | info | TOOL | core |  | planned | 图片为外链（r:link）或 SVG 缺 asvg:svgBlip/后备 PNG |
 | `DOCX/OMML-COUNT` | 公式数量 | error | info | TOOL | core |  | planned | m:oMath 数量与源稿公式数量不一致 |
 | `DOCX/PAGE-FIELD` | 页码域 | warn | info | TOOL | core |  | planned | 页脚缺 PAGE 域 |
 | `DOCX/PAGE-SETUP` | 页面设置 | error | info | TEMPLATE | profile |  | planned | 纸张/页边距/装订线与模板规格不符 |
 | `DOCX/SECTION-NUMBERING` | 页码格式 | error | info | TEMPLATE | profile |  | planned | 节的页码格式/重启与角色设定不符 |
 | `DOCX/SOFT-RETURN` | 软回车垫行 | error | info | TOOL | core |  | planned | 正文段落内含 w:br 换行 |
-| `DOCX/STYLE-MISSING` | 模板缺样式 | error | error | TOOL | core |  | planned | profile [styles] 映射的样式在基准模板中不存在 |
+| `DOCX/STYLE-MISSING` | 模板缺样式 | error | error | TOOL | core |  | active | profile [styles] 映射的样式在基准模板中不存在 |
+| `DOCX/STYLE-SWAPPED` | 样式被换 | warn | info | TOOL | core |  | planned | 来稿把段落换成另一样式（可能是结构意图，需人工确认） |
 | `DOCX/TABLE-BORDER` | 表格边框 | error | info | TEMPLATE | profile |  | planned | 边框线宽不符合 profile 三线表设定 |
 | `DOCX/TEXT-SUBSCRIPT` | 文本上下标 | error | info | TOOL | core |  | planned | 用 w:vertAlign 冒充上下标（应为 OMML） |
 | `DOCX/TOC-FIELD` | 目录域 | error | info | TOOL | core |  | planned | 目录域缺失或未刷新（仍为占位） |
@@ -83,29 +89,33 @@
 | `ENV/FONT-MISSING` | 字体缺失 | warn | info | TOOL | core |  | planned | 模板/期望字体在系统中不存在 |
 | `ENV/MATH-BACKEND-MISSING` | 公式后端缺失 | error | error | TOOL | core |  | planned | 既无 Office MML2OMML.XSL 也无 pandoc；无法生成原生公式 |
 | `ENV/RENDER-BACKEND-MISSING` | 渲染后端缺失 | warn | info | TOOL | core |  | planned | 要求的渲染后端（Word/LibreOffice）不可用；相关检查未执行 |
-| `MATH/CONVERT-RESIDUE` | 公式转换残留 | error | info | TOOL | core |  | planned | OMML 文本含 \ $ _ ^ 或为空（LaTeX 未被完整转换） |
+| `MATH/CONVERT-RESIDUE` | 公式转换残留 | error | info | TOOL | core |  | active | OMML 文本含 \ $ _ ^ 或为空（LaTeX 未被完整转换） |
 | `MATH/EMPTY` | 空公式 | error | info | TOOL | core |  | planned | 公式内容为空 |
 | `MATH/ENV-FALLBACK` | 公式环境回退 | info | info | TOOL | core |  | planned | 某环境不被后端支持，已回退（对齐等可能丢失） |
-| `MATH/TAG-NOT-ALLOWED` | 公式内 \tag | error | info | TOOL | core | ✓ | planned | 编号由工具按稳定 ID 生成，公式体内不要写 \tag{} |
+| `MATH/NO-BACKEND` | 公式后端缺失（文档级） | error | error | TOOL | core |  | active | 无 Office MML2OMML.XSL；公式按原文输出。环境级对应规则为 ENV/MATH-BACKEND-MISSING |
+| `MATH/TAG-NOT-ALLOWED` | 公式内 \tag | error | info | TOOL | core | ✓ | active | 编号由工具按稳定 ID 生成，公式体内不要写 \tag{} |
 | `MATH/UNKNOWN-MACRO` | 未登记的公式宏 | error | info | TOOL | project |  | planned | 项目宏未在 [math.macros] 登记 |
 | `MD/BOM` | UTF-8 BOM | info | info | TOOL | core | ✓ | planned | 文件开头有 BOM |
 | `MD/CRLF` | CRLF 换行 | info | info | TOOL | core |  | planned | 文件使用 CRLF 换行（建议统一 LF 并用 .gitattributes 固定） |
 | `MD/EMPTY-HEADING` | 空标题 | error | info | TOOL | core |  | planned | 标题文字为空 |
 | `MD/FILE-NOT-IN-MANIFEST` | 未入清单的源文件 | warn | info | TOOL | core |  | planned | 项目里的 .md 没有被任何 [[parts]] 引用（写作要点/过程稿不应放在源码目录或应显式忽略） |
 | `MD/HEADING-NUMBER-HANDWRITTEN` | 标题手写编号 | error | info | TOOL | core | ✓ | planned | 标题文字以编号开头（如 # 3.1 总体设计）；显示号由工具自动生成 |
-| `MD/INDENTED-BLOCK` | 行首缩进 | warn | info | TOOL | core |  | planned | 行首 ≥4 空格（可能是想写代码块） |
-| `MD/LEGACY-EMBED` | 旧式双括号图片 | error | info | LEGACY | project | ✓ | planned | ![[path]] 为旧拼法，应写 ![题注](path) |
-| `MD/RAW-HTML` | 原始 HTML | error | info | TOOL | core |  | planned | 除 <!-- 注释 --> 外的原始 HTML 不支持 |
+| `MD/INDENTED-BLOCK` | 行首缩进 | warn | info | TOOL | core |  | active | 行首 ≥4 空格（可能是想写代码块） |
+| `MD/INLINE-IMAGE` | 行内图片 | error | info | TOOL | core |  | active | 图片必须独占一段（单图或图组），不能嵌在文字中间 |
+| `MD/LEGACY-EMBED` | 旧式双括号图片 | error | info | LEGACY | project | ✓ | active | ![[path]] 为旧拼法，应写 ![题注](path) |
+| `MD/RAW-HTML` | 原始 HTML | error | info | TOOL | core |  | active | 除 <!-- 注释 --> 外的原始 HTML 不支持 |
 | `MD/SETEXT-HEADING` | Setext 标题 | error | info | TOOL | core |  | planned | 下划线式标题不支持，请用 ATX（#） |
-| `MD/TAB` | 制表符 | warn | info | TOOL | core | ✓ | planned | 源稿中使用制表符（用空格） |
-| `MD/UNKNOWN-EXTENSION` | 未知扩展标记 | error | info | TOOL | core |  | planned | :::、独占一行的 {…} 等未登记扩展 |
-| `MD/UNSUPPORTED-ENTITY` | HTML 实体 | warn | info | TOOL | core | ✓ | planned | &xxx; 实体不支持（行内代码除外） |
-| `MD/UNSUPPORTED-FOOTNOTE` | 脚注不支持 | error | info | TOOL | core |  | planned | [^…] 语法不支持 |
-| `MD/UNSUPPORTED-HARD-BREAK` | 硬回车 | error | info | TOOL | core | ✓ | planned | 行尾两空格或反斜杠的硬换行不支持（不用软回车垫行） |
-| `MD/UNSUPPORTED-HR` | 水平线不支持 | error | info | TOOL | core |  | planned | --- / *** 水平线不支持 |
+| `MD/TAB` | 制表符 | warn | info | TOOL | core | ✓ | active | 源稿中使用制表符（用空格） |
+| `MD/UNKNOWN-EXTENSION` | 未知扩展标记 | error | info | TOOL | core |  | active | :::、独占一行的 {…} 等未登记扩展 |
+| `MD/UNSUPPORTED-BLOCK` | 不支持的块 | error | info | TOOL | core |  | active | hr / 缩进代码块等被关闭的块语法；原文保留供定位 |
+| `MD/UNSUPPORTED-ENTITY` | HTML 实体 | warn | info | TOOL | core | ✓ | active | &xxx; 实体不支持（行内代码除外） |
+| `MD/UNSUPPORTED-FOOTNOTE` | 脚注不支持 | error | info | TOOL | core |  | active | [^…] 语法不支持 |
+| `MD/UNSUPPORTED-HARD-BREAK` | 硬回车 | error | info | TOOL | core | ✓ | active | 行尾两空格或反斜杠的硬换行不支持（不用软回车垫行） |
+| `MD/UNSUPPORTED-HR` | 水平线不支持 | error | info | TOOL | core |  | active | --- / *** 水平线不支持 |
+| `MD/UNSUPPORTED-INLINE` | 不支持的行内内容 | error | info | TOOL | core |  | active | 未知行内 token；原文保留供定位 |
 | `MD/UNSUPPORTED-REF-DEF` | 引用定义不支持 | error | info | TOOL | core |  | planned | [ref]: url 语法不支持 |
 | `MD/UNSUPPORTED-REF-IMAGE` | 引用式图片不支持 | error | info | TOOL | core |  | planned | ![…][ref] 语法不支持 |
-| `MD/UNSUPPORTED-STRIKE` | 删除线不支持 | error | info | TOOL | core |  | planned | ~~ 语法不支持 |
+| `MD/UNSUPPORTED-STRIKE` | 删除线不支持 | error | info | TOOL | core |  | active | ~~ 语法不支持 |
 | `PDF/BLANK-PAGE` | 空白页 | error | info | TOOL | core |  | planned | 无文字且无图的页 |
 | `PDF/CAPTION-SEPARATED` | 题注与图表分离 | error | info | TOOL | core |  | planned | 题注与对应图/表不在同页 |
 | `PDF/EQUATION-SPLIT` | 公式被分页拆开 | error | info | TOOL | core |  | planned | {'default': <Severity.WARN: 'warn'>} |
@@ -126,7 +136,7 @@
 | `REVIEW/VERSION-UNKNOWN` | 版本未知 | error | info | TOOL | core |  | planned | 来稿对应的发出版本不在索引中 |
 | `STRUCT/CAPTION-DETACHED` | 题注与表格分离 | warn | info | TOOL | core |  | planned | 表格后的 ': 题注' 与表格之间有空行，将不被识别为题注 |
 | `STRUCT/CONSECUTIVE-BLANK-LINES` | 连续空行 | info | info | TOOL | core | ✓ | planned | 连续 ≥3 个空行（不承担版式，应删除） |
-| `STRUCT/DUP-ID` | ID 重复 | error | error | TOOL | core |  | planned | 章/节/图/表/公式 ID 全项目唯一 |
+| `STRUCT/DUP-ID` | ID 重复 | error | error | TOOL | core |  | active | 章/节/图/表/公式 ID 全项目唯一 |
 | `STRUCT/EMPTY-PART` | 空部件 | warn | info | TOOL | core |  | planned | source 文件没有任何内容块 |
 | `STRUCT/EQ-WITHOUT-ID` | 公式缺少 ID | warn | info | TOOL | core |  | planned | 被引用的独立公式必须有 {#eq:id} |
 | `STRUCT/FIG-WITHOUT-CAPTION` | 图缺少题注 | error | info | TOOL | core |  | planned | 图片的 alt 文本（题注）为空 |
@@ -156,12 +166,12 @@
 | `TEXT/SPACE-ZH-EN` | 中英文间空格 | error | info | TEAM | profile | ✓ | planned | 中文与数字/英文之间不加空格 |
 | `TEXT/TERM-CONSISTENT` | 术语不统一 | error | info | TEAM | project |  | planned | 同义异名应统一为首选术语 |
 | `TEXT/TERM-FORBIDDEN` | 禁用词 | error | info | TEAM | project |  | planned | 命中项目禁用词表（如“课题组”） |
-| `TEXT/TRAILING-SPACE` | 行尾空格 | warn | info | TOOL | core | ✓ | planned | 行尾有多余空格 |
+| `TEXT/TRAILING-SPACE` | 行尾空格 | warn | info | TOOL | core | ✓ | active | 行尾有多余空格 |
 | `TEXT/VAGUE-WORDS` | 模糊词 | warn | info | TEAM | project |  | planned | “可能/大概/或许/估计”等需复核 |
 | `XREF/BROKEN-LINK` | 链接目标不存在 | error | info | TOOL | core |  | planned | 相对链接指向的文件不存在 |
 | `XREF/LINK-SCHEME` | 不支持的链接协议 | error | info | TOOL | core |  | planned | 仅允许 http/https/mailto 与相对路径 |
 | `XREF/LITERAL-REF` | 手写显示号 | warn | info | TOOL | profile |  | planned | 正文中的 图3.1/表 2-3/式(3) 是手写显示号，重排后不会同步；建议改用 [@fig:id] |
-| `XREF/UNKNOWN-KIND` | 未知引用种类 | error | info | TOOL | core |  | planned | [@foo:id] 的前缀不是 profile 登记的 kind |
+| `XREF/UNKNOWN-KIND` | 未知引用种类 | error | info | TOOL | core |  | active | [@foo:id] 的前缀不是 profile 登记的 kind |
 | `XREF/UNKNOWN-SUB` | 子项不存在 | error | info | TOOL | core |  | planned | [@fig:id@x] 引用的子标不存在 |
 | `XREF/UNREFERENCED-FLOAT` | 未被引用的图表公式 | info | info | TOOL | profile |  | planned | 图/表/公式从未被正文引用 |
-| `XREF/UNRESOLVED` | 引用目标不存在 | error | info | TOOL | core |  | planned | [@kind:id] 指向不存在的 ID |
+| `XREF/UNRESOLVED` | 引用目标不存在 | error | info | TOOL | core |  | active | [@kind:id] 指向不存在的 ID |

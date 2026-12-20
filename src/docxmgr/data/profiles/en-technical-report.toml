@@ -112,6 +112,10 @@ field = true
 pattern = "Section {num}"
 field = true
 
+
+[xref.app]
+pattern = "Appendix {label}"
+field = true
 [styles]
 "body" = "Body Text"
 "heading.1" = "Heading 1"

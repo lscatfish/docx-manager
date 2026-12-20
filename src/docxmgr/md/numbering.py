@@ -140,6 +140,8 @@ def number_project(
                             node.label = _fmt(
                                 numbering.get("section", {}).get("appendix", "附录{label}"),
                                 label=counters.appendix_label,
+                            ) + heading_cfg.get(
+                                "chapter_separator", heading_cfg.get("separator", " ")
                             )
                             counters.reset_section()
                         else:
@@ -147,7 +149,11 @@ def number_project(
                             counters.reset_section()
                             counters.fig = counters.tab = counters.eq = 0
                             node.number = str(counters.ch)
-                            node.label = _fmt(role.get("label_pattern", "{n}"), n=counters.ch)
+                            node.label = _fmt(
+                                role.get("label_pattern", "{n}"), n=counters.ch
+                            ) + heading_cfg.get(
+                                "chapter_separator", heading_cfg.get("separator", " ")
+                            )
                     else:
                         node.number = None
                         node.label = None

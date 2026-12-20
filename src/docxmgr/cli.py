@@ -6,8 +6,10 @@ import argparse
 import sys
 from pathlib import Path
 
+from docx.opc.exceptions import PackageNotFoundError
+
 from . import __version__
-from .exitcodes import INTERNAL, OK
+from .exitcodes import ENVIRONMENT, INTERNAL, OK
 from .project import find_manifest
 
 
@@ -79,6 +81,16 @@ def main(argv: list[str] | None = None) -> int:
         return ns.handler(ns)
     except KeyboardInterrupt:  # pragma: no cover
         return INTERNAL
+    except (FileNotFoundError, PackageNotFoundError) as exc:
+        # 环境前置条件缺失（模板/输入文件不存在或不是 .docx）按 ADR 006 归退出码 4，而不是内部错误 5
+        print(
+            f"错误：文件不存在或不是有效的 .docx：{getattr(exc, 'filename', None) or exc}",
+            file=sys.stderr,
+        )
+        return ENVIRONMENT
+    except (IsADirectoryError, PermissionError) as exc:
+        print(f"错误：无法访问文件：{exc}", file=sys.stderr)
+        return ENVIRONMENT
     except Exception as exc:
         if getattr(ns, "debug", False):
             raise

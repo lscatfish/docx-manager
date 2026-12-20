@@ -82,6 +82,15 @@ def add_page_break_before(paragraph: Paragraph) -> None:
     get_or_add(pPr, "w:pageBreakBefore")
 
 
+def run_preserve_space(run: Run, text: str) -> Run:
+    """写入带 ``xml:space="preserve"`` 的文本：标题编号后的分隔空格不能被 Word 的 TOC 域吞掉。"""
+    t = el("w:t")
+    t.set("{http://www.w3.org/XML/1998/namespace}space", "preserve")
+    t.text = text
+    run._r.append(t)
+    return run
+
+
 # ---------------- 表格 ----------------
 
 

@@ -632,6 +632,94 @@ for rid, title, desc, kw in _rows(
 ):
     _r(rid, title, desc, **kw)
 
+# ---------------- 阶段 2/3 补登记：解析器、渲染器、资产链实际触发的规则 ----------------
+for rid, title, desc, kw in _rows(
+    [
+        ("CFG/PART-SOURCE-MISSING", "部件源文件缺失", "[[parts]].source 指向的 Markdown 不存在"),
+        (
+            "CFG/UNKNOWN-RENDERER",
+            "未知渲染器",
+            "roles.<role>.renderer 不是 markdown/cover/toc/bibliography",
+        ),
+        (
+            "MATH/NO-BACKEND",
+            "公式后端缺失（文档级）",
+            "无 Office MML2OMML.XSL；公式按原文输出。环境级对应规则为 ENV/MATH-BACKEND-MISSING",
+            {"min_level": Severity.ERROR},
+        ),
+        (
+            "MD/UNSUPPORTED-BLOCK",
+            "不支持的块",
+            "hr / 缩进代码块等被关闭的块语法；原文保留供定位",
+        ),
+        ("MD/INLINE-IMAGE", "行内图片", "图片必须独占一段（单图或图组），不能嵌在文字中间"),
+        ("MD/UNSUPPORTED-INLINE", "不支持的行内内容", "未知行内 token；原文保留供定位"),
+        ("ASSET/CONVERT-FAILED", "SVG 转换失败", "resvg 无法把 SVG 转成 PNG 后备"),
+        # ADR 007：来稿回收三通道（阶段 3 DOCX 级 / 阶段 5）
+        (
+            "DOCX/FORMAT-DRIFT",
+            "格式漂移",
+            "来稿段落有效格式（行距/段前后/缩进/字体）偏离基线；默认不采纳但可见。params: kind = style-changed | direct-format | table-format",
+            {"default": Severity.WARN},
+        ),
+        (
+            "DOCX/STYLE-SWAPPED",
+            "样式被换",
+            "来稿把段落换成另一样式（可能是结构意图，需人工确认）",
+            {"default": Severity.WARN},
+        ),
+        (
+            "ASSET/REPLACED-IN-REVIEW",
+            "来稿替换了图片",
+            "word/media 里的图与 assets.toml 的 sha256 不同；候选写入 assets/ 不覆盖源图",
+            {"default": Severity.INFO},
+        ),
+    ]
+):
+    _r(rid, title, desc, **kw)
+
+# 以下规则在阶段 1–2 已由解析/编号/渲染/资产代码实际触发，状态改为 active。
+# 与 tests/test_rules.py::test_every_referenced_rule_is_registered 联动：新增触发的规则必须登记。
+ACTIVE_NOW = {
+    "ASSET/CONVERTER-MISSING",
+    "ASSET/CONVERT-FAILED",
+    "ASSET/LFS-POINTER",
+    "ASSET/MISSING",
+    "ASSET/OUTSIDE-ROOT",
+    "ASSET/REMOTE-URL",
+    "ASSET/SVG-EXTERNAL",
+    "ASSET/SVG-UNSAFE",
+    "ASSET/UNSUPPORTED-FORMAT",
+    "BIB/BAD-TYPE",
+    "BIB/DUP-KEY",
+    "BIB/UNKNOWN-KEY",
+    "CFG/PART-SOURCE-MISSING",
+    "CFG/UNKNOWN-RENDERER",
+    "DOCX/STYLE-MISSING",
+    "MATH/CONVERT-RESIDUE",
+    "MATH/NO-BACKEND",
+    "MATH/TAG-NOT-ALLOWED",
+    "MD/INDENTED-BLOCK",
+    "MD/INLINE-IMAGE",
+    "MD/LEGACY-EMBED",
+    "MD/RAW-HTML",
+    "MD/TAB",
+    "MD/UNKNOWN-EXTENSION",
+    "MD/UNSUPPORTED-BLOCK",
+    "MD/UNSUPPORTED-ENTITY",
+    "MD/UNSUPPORTED-FOOTNOTE",
+    "MD/UNSUPPORTED-HARD-BREAK",
+    "MD/UNSUPPORTED-HR",
+    "MD/UNSUPPORTED-INLINE",
+    "MD/UNSUPPORTED-STRIKE",
+    "STRUCT/DUP-ID",
+    "TEXT/TRAILING-SPACE",
+    "XREF/UNKNOWN-KIND",
+    "XREF/UNRESOLVED",
+}
+for _rid in ACTIVE_NOW:
+    STATUS[_rid] = "active"
+
 
 def is_active(rule_id: str) -> bool:
     return STATUS.get(rule_id) == "active"

@@ -17,9 +17,11 @@ from .schema import (
     Enum,
     FileSchema,
     Int,
+    Issue,
     ListOf,
     Str,
     Table,
+    find_line,
 )
 from .toml_io import issue_diagnostics, load_toml, read_text
 
@@ -189,6 +191,7 @@ class Profile:
     name: str
     data: dict = field(default_factory=dict)
     chain: list[str] = field(default_factory=list)  # 继承链（内层在外）
+    raw: str = ""  # 原始 TOML 文本，供规则来源定位到行（ADR 006：origin 精确到 file:line）
 
     @property
     def id(self) -> str:
@@ -254,7 +257,7 @@ def load_profile(
         import tomllib
 
         data = tomllib.loads(text)
-        p = Profile(path=None, name=name, data=data)
+        p = Profile(path=None, name=name, data=data, raw=text)
         _validate(p, text, f"<builtin:{name}.toml>", collector)
     else:
         assert path is not None
@@ -262,8 +265,9 @@ def load_profile(
         data = load_toml(path, collector, what="profile ")
         if data is None:
             return None
-        p = Profile(path=path, name=path.stem, data=data)
-        _validate(p, read_text(path), str(path), collector)
+        raw = read_text(path)
+        p = Profile(path=path, name=path.stem, data=data, raw=raw)
+        _validate(p, raw, str(path), collector)
 
     extends = p.data.get("profile", {}).get("extends")
     if extends:
@@ -314,7 +318,7 @@ def resolve_rules(
             entry = profile.data.get("rules", {}).get(rid)
             if entry is not None and isinstance(entry, dict):
                 lvl = parse_level(entry.get("level", get(rid).default.value))
-                overrides.append((lvl, _origin(profile)))
+                overrides.append((lvl, _origin(profile, rid)))
                 params.update(entry.get("params", {}))
         if manifest_overrides:
             entry = manifest_overrides.get(rid)
@@ -339,8 +343,17 @@ def resolve_rules(
     return result
 
 
-def _origin(p: Profile) -> str:
-    return f"profile:{p.path}" if p.path else "profile:<builtin>"
+def _origin(p: Profile, rid: str | None = None) -> str:
+    """ADR 006：来源层精确到 file:line（能定位时）。
+
+    内置：``profile:<builtin:zh-technical-report.toml>:78``；文件：``profile:/path/x.toml:12``。
+    """
+    base = f"profile:{p.path}" if p.path else f"profile:<builtin:{p.name}.toml>"
+    if rid and p.raw:
+        ln = find_line(p.raw, Issue(f"rules.{rid}.level", "", key="level", table=f'rules."{rid}"'))
+        if ln:
+            return f"{base}:{ln}"
+    return base
 
 
 def _level_of(rid: str, entry: object, collector: Collector, origin: str) -> Level | None:

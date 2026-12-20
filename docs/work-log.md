@@ -5,6 +5,47 @@
 
 ---
 
+## 2026-12-20 20:20 — 阶段 2 渲染器跑通（两 examples 经 Word 真实渲染）；ADR 007；规则登记补齐 36 条；修第二轮 5 个 CLI 缺陷
+
+**提交**：`b2643ac`（公式链/OOXML 直写/后端）→ `d4a3225`（渲染器，示例 A 11 页 0 error）→ 本节末尾的提交。**105 测试全绿，ruff 干净。**
+
+**阶段 2 渲染器（`src/docxmgr/render/`）**
+
+| 模块 | 职责 | 实测证据 |
+|---|---|---|
+| `math.py` | latex2mathml → MML2OMML.XSL → `m:oMath`；XSL 按注册表/Office 目录发现（H6：不硬编码版本路径） | 示例全部真实公式 10/10 无残留，0.12 s |
+| `docx_writer.py` | fldChar 域、书签、三线表边框/重复表头/cantSplit/固定列宽、原生 SVG（裸 Part + sha1 去重；python-docx 的 ImageParts 不认 SVG）、分节页码格式 | SVG 在 Word 中渲染为矢量（含中文文本）；REF 域 Fields.Update 后正确 |
+| `backend.py` | Word COM（首选，更新域与目录）→ LibreOffice 兜底；PDF 页数/页图 | 两 examples 均 Word 渲染 |
+| `blocks.py` | 标题/段落/图/图组/三线表/公式（居中制表位 + 右对齐编号）/列表/引用/代码 | 见下 |
+| `document.py` | 按 `[[parts]]` 装配、分节、页码格式、封面、目录 TOC 域、参考文献 | — |
+| `citations.py` | GB/T 7714-2015 顺序编码制 | `[1] 张伟, 李强, 王芳. 题名[J]. 电机与控制应用, 2023, 50(6): 45-51.` |
+| `assets.py` | 路径越界/缺失/LFS 指针/SVG 安全体检/resvg PNG 后备（缓存键 sha256） | — |
+
+**Word 真实渲染核对（示例 A 11 页 / 示例 B 4 页）**：封面黑体居中；摘要"摘　要"标题；目录由 Word `TablesOfContents.Update()` 刷新且页码正确；矢量 SVG；三线表 1.5/0.75/1.5 pt；原生 OMML 公式与子式编号 (2.2a)(2.2b) 右对齐；REF 域 `图2.1`/`表1.1`/`式（2.2b）`/`附录A`；上标引用 `[1]`；悬挂参考文献。英文 profile（Letter/Calibri/`Figure 1.1`/`Contents`/罗马页码）同一渲染器。
+
+**实测抓到并修的缺陷（全部有回归测试或已验证渲染）**
+
+| 缺陷 | 根因 | 修法 |
+|---|---|---|
+| 表格边框成粗黑条（12 磅） | profile 键名 `border_top_pt` 实为 1/8 磅单位，渲染器又 ×8 | 键改名 `_eighth_pt`（与 template spec 一致），渲染器不再 ×8 |
+| REF 域把公式本体带回正文 | 书签包住整个公式段 | 书签只包编号 run；子式各一个书签，整式书签挂 (a) |
+| 目录里 `1Overview` 无空格 | 标题编号与分隔空格分成两个 run，Word TOC 裁掉尾空格；H1 的 label_pattern 未加 separator | `xml:space="preserve"`；H1/附录加 `chapter_separator` |
+| 附录引用 `[@app:x]` 报 UNKNOWN-KIND | profile `[xref]` 缺 `app`；Target 的 label 是"附录A"而非裸字母 | 两 profile 加 `[xref.app]`；附录 H1 注册为 kind=app、label=裸字母；`xref_text` 简化为 `{num}`/`{label}` 两占位 |
+
+**ADR 007（响应用户时间线留言）**：`docs/decisions/007-来稿回收三通道.md`——文本/格式/图片三通道分离；格式漂移逐段算有效格式与基线比对（已实测 73 段可读）；图片按原始字节无损提取（已实测 sha256 一致）；格式默认不采纳但可见；诚实边界（Word 重写 XML 需归一化、域显示文本不比、移动/表格结构/公式对象回写首版不做）。已 `timeline_reply`。
+
+**规则登记完整性审计（新发现并修）**：渲染/解析代码引用的规则 ID 有 **7 条从未登记**（`CFG/PART-SOURCE-MISSING`、`CFG/UNKNOWN-RENDERER`、`MATH/NO-BACKEND`、`MD/UNSUPPORTED-BLOCK`、`MD/INLINE-IMAGE`、`MD/UNSUPPORTED-INLINE`、`ASSET/CONVERT-FAILED`）——触发即 `KeyError` → 退出 5。另有 29 条已触发但仍标 `planned`，`rules list`/`error-codes.md` 对用户撒谎。已全部登记 + `ACTIVE_NOW` 集合改 active（14 → 49 条）；新增 `tests/test_rule_registry_integrity.py`：**src 引用的每个 ID 必须登记且 active**（防再犯）。ADR 007 的 3 条规则已登记为 planned。
+
+**子代理 s1-ci-docs 第二轮实测的 5 个缺陷（已修，+4 回归测试）**：① `template measure/show` 缺文件退出 5 → 捕获 `PackageNotFoundError` 退出 4；② `check --profile 错名` 吞 PROFILE-NOT-FOUND → 带出并退出 1；③ `--quiet` 压不掉 build 行 → 改用 `note()`；⑤ origin 只到文件 → `Profile.raw` + `find_line` 精确到 `file:line`。④（STYLE-MISSING 标 planned）由上段解决。
+
+**子代理决定（已采纳）**：CI 用 node24 版 action；`word-render` 把 pytest 退出码 5 当通过；Windows runner 无桌面 Word 写进注释。
+
+**进行中**：`docs/cli.md`/`README.md` 由 s2-cli-docs 按 build 已实现更新。
+
+**下一步**：带 `word` 标记的真实渲染测试（CI word-render 作业才有内容）；阶段 2 收口 → `docs/stage-2/README.md`、tag `stage-2`；进阶段 3 lint。
+
+---
+
 ## 2026-12-20 19:55 — 阶段 1 文档/样例/fixture 完成；阶段 2 解析器 + 编号引擎落地；修 6 个 CLI 缺陷
 
 **提交**：`6a47f0b`（文档/样例/fixture）→ `fd32e73`/`a0…`（LF 统一 + .gitattributes，CRLF fixture 标 `-text`）→ `5ce1b46`（解析器）→ `bf72d12`（编号引擎）→ `845122a`（6 个 CLI 缺陷）。**97 测试全绿，ruff 干净。**

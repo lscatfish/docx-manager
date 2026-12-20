@@ -46,7 +46,7 @@ def build(ns: argparse.Namespace) -> int:
 
         print(json.dumps({"output": str(ns.output), "sha256": sha}, ensure_ascii=False))
     else:
-        print(f"已生成 {ns.output}  sha256={sha}")
+        note(ns, f"已生成 {ns.output}  sha256={sha}")
     return OK
 
 
@@ -67,6 +67,9 @@ def check(ns: argparse.Namespace) -> int:
         from .profile import _load
 
         profile = _load(ns.profile, c, ns)
+        # --profile 给了错名：先把 PROFILE-NOT-FOUND 报出来，再说缺参数
+        if profile is None and c.has_error:
+            return finish(c, ns, command="template check")
     if profile is None or docx_path is None:
         print("错误：需要 --docx 与 profile（项目内运行或 --profile）", file=sys.stderr)
         return USAGE

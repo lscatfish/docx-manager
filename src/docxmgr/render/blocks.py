@@ -53,6 +53,7 @@ from .docx_writer import (
     add_tab_stop_right_at,
     el,
     get_or_add,
+    run_preserve_space,
     set_cant_split,
     set_cell_borders,
     set_cell_margins,
@@ -186,7 +187,8 @@ def _render_one(ctx: RenderContext, b: Block, container):
 def _heading(ctx: RenderContext, h: Heading, container) -> Paragraph:
     p = _add_par(ctx, f"heading.{h.level}", container=container)
     if h.label:
-        p.add_run(h.label)
+        # 分隔空格必须 xml:space=preserve，否则 Word TOC 域把它裁掉变成 "1Overview"
+        run_preserve_space(p.add_run(), h.label)
     _inlines(ctx, p, h.children)
     if h.id:
         add_bookmark(p, ctx.bookmark(h.id), ctx.next_bookmark)

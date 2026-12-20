@@ -196,3 +196,48 @@ def test_init_cjk_title_gets_dated_id_and_latin_unchanged(tmp_path: Path):
     ) == 1
     init_project(tmp_path / "b", title="Sensor Report", language="en")
     assert 'id = "sensor-report"' in (tmp_path / "b" / "document.toml").read_text(encoding="utf-8")
+
+
+# ---------- 子代理第二轮实测发现的缺陷（回归）----------
+
+
+def test_template_show_missing_file_is_environment_not_internal(tmp_path: Path, capsys):
+    """① 缺失/非 docx 文件曾以 5（内部错误）退出；应为 4。"""
+    assert _run(["template", "show", str(tmp_path / "nope.docx")]) == 4
+    assert "不存在" in capsys.readouterr().err
+    bad = tmp_path / "bad.docx"
+    bad.write_text("not a docx", encoding="utf-8")
+    assert _run(["template", "show", str(bad)]) == 4
+
+
+def test_template_check_bad_profile_name_reports_not_found(tmp_path: Path, capsys):
+    """② check --profile <错名> 曾只报"缺参数"退出 2，吞掉 PROFILE-NOT-FOUND。"""
+    init_project(tmp_path)
+    rc = _run(["-C", str(tmp_path), "template", "check", "--profile", "no-such-profile"])
+    assert rc == 1
+    assert "CFG/PROFILE-NOT-FOUND" in capsys.readouterr().out
+
+
+def test_quiet_suppresses_template_build_line(tmp_path: Path, capsys):
+    """③ --quiet 曾压不掉 template build 的"已生成"行。"""
+    init_project(tmp_path)
+    rc = _run(
+        [
+            "--quiet",
+            "template",
+            "build",
+            str(tmp_path / "templates" / "base.toml"),
+            "-o",
+            str(tmp_path / "t.docx"),
+        ]
+    )
+    assert rc == 0
+    assert capsys.readouterr().out == ""
+
+
+def test_rules_explain_origin_has_file_and_line(tmp_path: Path, capsys):
+    """⑤ ADR 006 要求 origin 精确到 file:line；en profile 关闭了 CJK 规则。"""
+    init_project(tmp_path, title="Report", language="en")
+    assert _run(["-C", str(tmp_path), "rules", "explain", "TEXT/QUOTE-STRAIGHT"]) == 0
+    out = capsys.readouterr().out
+    assert "profile:<builtin:en-technical-report.toml>:" in out

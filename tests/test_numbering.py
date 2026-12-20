@@ -89,7 +89,7 @@ def test_chapter_figures_tables_equations_number_per_chapter():
         and h["sec:object"].number == "1.1"
         and h["sec:detail"].number == "1.1.1"
     )
-    assert h["sec:overview"].label == "1" and h["sec:object"].label == "1.1 "
+    assert h["sec:overview"].label == "1  " and h["sec:object"].label == "1.1 "
     f1 = parts[0][1].blocks[1]
     assert isinstance(f1, Figure) and f1.label == "图1.1" and f1.number == "1.1"
     t1 = parts[0][1].blocks[2]
@@ -97,7 +97,7 @@ def test_chapter_figures_tables_equations_number_per_chapter():
     e1 = parts[0][1].blocks[3]
     assert isinstance(e1, Equation) and e1.label == "（1.1）"
     h2 = {b.id: b for b in parts[1][1].blocks if isinstance(b, Heading)}
-    assert h2["sec:method"].number == "2" and h2["sec:method"].label == "2"
+    assert h2["sec:method"].number == "2" and h2["sec:method"].label == "2  "
     f2 = parts[1][1].blocks[1]
     assert f2.label == "图2.1", "图计数按章重置"
     assert res.chapter_count == 2
@@ -124,7 +124,7 @@ def test_appendix_uses_label_not_chapter():
     )
     assert not c.has_error, [d.format_text() for d in c.items]
     h = next(b for b in parts[1][1].blocks if isinstance(b, Heading) and b.level == 1)
-    assert h.label == "附录A" and h.number is None
+    assert h.label == "附录A  " and h.number is None
     sub = next(b for b in parts[1][1].blocks if isinstance(b, Heading) and b.level == 2)
     assert sub.number == "A.1" and sub.label == "A.1 "
     t = next(b for b in parts[1][1].blocks if isinstance(b, Table))
