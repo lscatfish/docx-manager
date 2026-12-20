@@ -143,3 +143,11 @@ Shell 是 PowerShell；长输出用 `| Out-File` 存到 `.scratch/` 再 `read`�
   自己的 `.gitignore` 管）；② `git add` 后看 `git status --short`，该出现的 `A` 没出现就是被忽略；
   ③ 大改动提交后用一次性 worktree 从 HEAD 干净检出跑一遍测试
   （`git worktree add .scratch/wt HEAD` → `PYTHONPATH=wt/src pytest` → `worktree remove`）。
+- **有缓存的代码，反向验证撤之前先清缓存**（2026-12-21 04:5x）：撤掉 SVG 尺寸归一化后测试仍绿——PNG 后备
+  按 svg 的 sha 缓存在 `%TEMP%/docxmgr-svg-cache/`，上一次转好的直接命中，根本没走 resvg。清缓存后才变红。
+  顺带抓出真 bug：缓存键不含 dpi，改了 `raster_min_dpi` 旧缓存不失效（已修）。同类：模板 / 产物 / 基线的
+  内容寻址缓存都要看键里有没有包含所有影响结果的参数。
+- **bytes 模式的 `re` group 是 bytes**：`group(2) == "%"` 永远 False、`dict.get(b"mm")` 查不到、`in ("", "px")`
+  永远不命中——不报错，静默走错分支。对 bytes 正则的 group 先 `.decode()` 再比较 / 查表。
+- **在生成代码的脚本里写正则会丢转义**（一天三次）：Python 字符串里的 `\b`、`\s` 到了目标文件变成退格 /
+  字面 s。写含正则的源码用 `write` / `edit` 工具直接落盘，不要套一层 `.scratch/*.py` 再 `write_text`。
