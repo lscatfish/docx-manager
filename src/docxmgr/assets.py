@@ -306,14 +306,22 @@ def _rel(p: Path, root: Path) -> str:
         return p.as_posix()
 
 
-def src_to_path(src: str, part_dir: Path, root: Path, base_is_file: bool) -> Path:
+def src_to_path(
+    src: str, part_dir: Path, root: Path, path_base: str = "file", assets_root: Path | None = None
+) -> Path:
     """把 Figure 的相对路径解析成绝对路径——**对账层与渲染层共用这一份**。
 
-    base_is_file（清单 assets.path_base = "file"，默认）：相对 .md 所在目录；否则相对项目根。
+    path_base（清单 assets.path_base）：
+    - "file"（默认）：相对 .md 所在目录；
+    - "root"：相对项目根；
+    - "assets"：相对清单 assets.root 登记的资源目录（图集中放一个目录、Markdown 里写相对它的路径——
+      真实项目最自然的约定；以前 assets.root 这个键在路径解析里没人读，真实项目试点暴露）。
     以前两层各写一份，渲染层不知道有 path_base：path_base="root" 时对账层说"就绪"、渲染层
     却按 .md 目录找不到、静默跳过——lint / build 退出 0 而 DOCX 里一张图都没有（ADR 008 O1）。
     """
-    base = part_dir if base_is_file else root
+    base = {"file": part_dir, "root": root}.get(path_base) or (
+        (root / assets_root) if assets_root else root
+    )
     return (base / src).resolve()
 
 
@@ -353,7 +361,8 @@ def check_assets(
     )
     fonts = project_fonts(project)
     report = AssetReport()
-    base_is_file = getattr(project.manifest, "assets_path_base", "file") == "file"
+    path_base = getattr(project.manifest, "assets_path_base", "file")
+    assets_root = getattr(project.manifest, "assets_root", "assets")
 
     def fact_for(abs_path: Path, rel: str) -> AssetFact:
         if rel in report.facts:
@@ -399,7 +408,7 @@ def check_assets(
                     )
                 )
                 continue
-            p = src_to_path(src, part_dir, root, base_is_file)
+            p = src_to_path(src, part_dir, root, path_base, assets_root)
             try:
                 p.relative_to(root.resolve())
             except ValueError:

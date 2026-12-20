@@ -38,7 +38,11 @@ def resolve_asset(ctx, f) -> tuple[Path | None, bytes | None]:
     from ..assets import src_to_path
 
     p = src_to_path(
-        src, ctx.part_dir, ctx.project_root, getattr(ctx, "path_base", "file") == "file"
+        src,
+        ctx.part_dir,
+        ctx.project_root,
+        getattr(ctx, "path_base", "file"),
+        (ctx.project_root / ctx.assets_root) if getattr(ctx, "assets_root", None) else None,
     )
     try:
         p.relative_to(ctx.project_root.resolve())
@@ -117,7 +121,7 @@ def _svg_to_png(ctx, path: Path, svg: bytes, f) -> bytes | None:
                 "ASSET/CONVERTER-MISSING",
                 get("ASSET/CONVERTER-MISSING").default,
                 f"缺少 SVG 转换器，无法生成 PNG 后备：{path.name}",
-                suggestion="uv sync --extra svg（resvg-py）",
+                suggestion="安装可选依赖 docx-manager[svg]（resvg-py）；仓库开发环境用 uv sync --extra svg",
                 location=Location(file=f.src.file, line=f.src.line_start),
             )
         )

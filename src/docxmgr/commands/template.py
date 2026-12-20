@@ -87,7 +87,7 @@ def check(ns: argparse.Namespace) -> int:
                     get("DOCX/STYLE-MISSING").default,
                     f"样式键 {key!r} 映射到 {style_name!r}，模板中不存在",
                     expected=f"模板含样式 {style_name!r}",
-                    suggestion="在 templates/base.toml 的 [[styles]] 补一个同名样式后重新 template build",
+                    suggestion="在模板规格文件（清单 template.spec 指向的 .toml）的 [[styles]] 补一个同名样式后重新 template build",
                     location=Location(file=str(docx_path), part="word/styles.xml"),
                 )
             )

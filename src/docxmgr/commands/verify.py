@@ -230,7 +230,9 @@ def run(ns: argparse.Namespace) -> int:
                 with timed(timings, "verify"):
                     info = verify_pdf(pdf_path, project, c, backend=backend)
             except ImportError:
-                unverified.append("pdf 级（缺 pypdfium2：uv sync --extra pdf）")
+                unverified.append(
+                    "pdf 级（缺 pypdfium2：安装可选依赖 docx-manager[pdf]；仓库开发环境用 uv sync --extra pdf）"
+                )
             else:
                 ran.append("pdf")
                 pages = pages or info["pages"]

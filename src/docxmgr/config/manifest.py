@@ -79,7 +79,7 @@ MANIFEST_SCHEMA = FileSchema(
             {
                 "manifest": Str(default="assets.toml"),
                 "root": Str(default="assets"),
-                "path_base": Enum(("file", "root"), default="file"),
+                "path_base": Enum(("file", "root", "assets"), default="file"),
             }
         ),
         "references": Table({"file": Str(default="references.toml"), "style": Str()}),

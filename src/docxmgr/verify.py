@@ -82,6 +82,16 @@ def _doc_part_loc(part: str = DOC, *, xpath: str | None = None) -> Location:
     return Location(part=part, xpath=xpath)
 
 
+def _spec_name(project) -> str:
+    """清单里登记的模板规格文件名（template.spec）；没有就泛称。不假设项目用样例的文件名。"""
+    spec = (
+        getattr(project.manifest, "template_spec", None)
+        if getattr(project, "manifest", None)
+        else None
+    )
+    return str(spec) if spec else "（清单 template.spec 指向的文件）"
+
+
 def _style_loc(style_id: str) -> Location:
     return Location(part=STYLES, xpath=f'/w:styles/w:style[@w:styleId="{style_id}"]')
 
@@ -290,7 +300,7 @@ def verify_docx(
                 project,
                 "DOCX/EASTASIA-FONT",
                 f"样式 {sid!r} 未显式设置 eastAsia 字体",
-                suggestion="在 templates/base.toml 的 [[styles]] 为该样式设 eastAsia",
+                suggestion=f"在模板规格 {_spec_name(project)} 的 [[styles]] 为该样式设 eastAsia",
                 loc=_style_loc(sid),
             )
 

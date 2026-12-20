@@ -137,6 +137,7 @@ def build_project(
         part_dir=root,
         assets=getattr(project, "assets", None),  # 没有资源清单时是 None：渲染层按默认处理
         path_base=getattr(project.manifest, "assets_path_base", "file"),
+        assets_root=getattr(project.manifest, "assets_root", "assets"),
         numbering=numbering,
         collector=collector,
         math=math,
