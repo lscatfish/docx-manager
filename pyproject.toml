@@ -1,0 +1,86 @@
+[project]
+name = "docx-manager"
+version = "0.1.0"
+description = "Markdown 为唯一主稿的 Word 报告管理器：受限 Markdown → DOCX/PDF，含校验、资产清单与 Word 来稿回收"
+readme = "README.md"
+requires-python = ">=3.14"
+license = { text = "Proprietary" }
+authors = [{ name = "lscatfish" }]
+keywords = ["docx", "word", "markdown", "report", "technical-report", "omml"]
+classifiers = [
+  "Development Status :: 3 - Alpha",
+  "Environment :: Console",
+  "Intended Audience :: Science/Research",
+  "Natural Language :: Chinese (Simplified)",
+  "Programming Language :: Python :: 3.14",
+  "Topic :: Text Processing :: Markup :: Markdown",
+  "Topic :: Text Processing :: Markup :: LaTeX",
+]
+dependencies = [
+  "markdown-it-py>=3.0",
+  "mdit-py-plugins>=0.4",
+  "python-docx>=1.1.2",
+  "lxml>=5.2",
+  "latex2mathml>=3.7",
+  "pillow>=11",
+  "pdfplumber>=0.11",
+  "pypdf>=5",
+  "tomli-w>=1.0",
+]
+
+[project.optional-dependencies]
+# Windows 桌面版 Word 后端（字段刷新 / 目录更新 / PDF 导出）。非必需；缺失时相关步骤明确标"未验"。
+word = ["pywin32>=310; sys_platform == 'win32'"]
+
+[project.scripts]
+docxmgr = "docxmgr.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/lscatfish/docx-manager"
+
+[build-system]
+requires = ["uv_build>=0.12.0,<0.13.0"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-name = "docxmgr"
+module-root = "src"
+
+[dependency-groups]
+dev = [
+  "pytest>=8.3",
+  "pytest-cov>=6",
+  "ruff>=0.9",
+  # 放 dev 组而非仅 extra：`uv run` 默认同步 dev 组，保证本机 Word 后端测试随环境可用。
+  "pywin32>=310; sys_platform == 'win32'",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py314"
+src = ["src", "tests"]
+extend-exclude = ["examples/**/build", ".scratch"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP", "B", "C4", "SIM", "RUF", "PGH", "T20"]
+ignore = [
+  "E501",   # 行宽由 formatter 管；中文注释常超长
+  "T20",    # CLI 工具必然 print
+  "SIM108", # 三目表达式不一定更清晰
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["B011"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q -ra --strict-markers"
+markers = [
+  "word: 需要 Windows 桌面版 Word（COM）；不在普通 CI 运行",
+  "libreoffice: 需要 LibreOffice headless",
+  "slow: 较慢的测试",
+]
+filterwarnings = ["error"]
+
+[tool.coverage.run]
+source = ["docxmgr"]
