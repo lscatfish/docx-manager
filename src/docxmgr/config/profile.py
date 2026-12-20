@@ -179,7 +179,14 @@ PROFILE_SCHEMA = FileSchema(
             {
                 "title_key": Str(default="title"),
                 "fields": ListOf(
-                    Table({"key": Str(required=True), "style": Str(required=True), "label": Str()})
+                    Table(
+                        {
+                            "key": Str(required=True),
+                            "style": Str(required=True),
+                            "label": Str(),  # 渲染成"标签：值"；列表值的后续行用等宽空格对齐
+                            "label_sep": Str(default="："),
+                        }
+                    )
                 ),
             }
         ),

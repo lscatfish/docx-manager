@@ -373,8 +373,17 @@ def _cover(ctx: RenderContext, manifest, profile: Profile, styles: dict) -> None
                 val = datetime.date.today().isoformat()
             else:
                 continue
-        q = _add_par(ctx, f.get("style", "cover.field"))
-        q.add_run(str(val))
+        # label：渲染成"标签：值"（比赛封面是"作品名称：…"这种带标签的固定字段）；
+        # 值是列表 → 每项一段（队员两行）。标签与值同段，不另起段落。
+        label = f.get("label")
+        vals = val if isinstance(val, list) else [val]
+        for k, v in enumerate(vals):
+            q = _add_par(ctx, f.get("style", "cover.field"))
+            if label and k == 0:
+                q.add_run(f"{label}{f.get('label_sep', '：')}")
+            elif label:
+                q.add_run(" " * len(label))
+            q.add_run(str(v))
 
 
 def _prepare_bibliography(project, parsed, profile, collector) -> list[tuple[str, str]]:

@@ -212,8 +212,14 @@ def load_manifest(path: Path, collector: Collector) -> Manifest | None:
         )
     m.meta = data.get("meta", {})
     for k, v in m.meta.items():
-        if isinstance(v, dict | list):
-            _err(collector, "CFG/SCHEMA", f"meta.{k} 的值应为字符串/数字/布尔", file=str(path))
+        # 字符串列表是合法的：封面字段多行（参赛队员两行）。dict 仍禁止——嵌套结构没有渲染语义。
+        if isinstance(v, dict) or (isinstance(v, list) and not all(isinstance(x, str) for x in v)):
+            _err(
+                collector,
+                "CFG/SCHEMA",
+                f"meta.{k} 的值应为字符串/数字/布尔（或字符串列表）",
+                file=str(path),
+            )
     assets = data.get("assets", {})
     m.assets_manifest = assets.get("manifest", "assets.toml")
     m.assets_root = assets.get("root", "assets")
