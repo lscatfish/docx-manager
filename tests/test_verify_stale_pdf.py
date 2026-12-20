@@ -143,6 +143,88 @@ def test_stale_layout_after_rebuild_without_pdf_is_not_verified(proj: Path, caps
     assert "已验证级别：pdf（后端 word，1 页）" in capsys.readouterr().out
 
 
+def test_missing_pdfium_does_not_count_pdf_as_verified(proj: Path, monkeypatch, capsys):
+    """缺 pypdfium2：以前先 ran.append("pdf") 再调 verify_pdf，导入失败时"pdf"已留在 ran 里——
+    报告既写"已验证 pdf"又写"未验证：缺 pypdfium2"，--require pdf 与 --strict 都被放行。
+    顺带：什么都没验时不得打印"（后端 word，None 页）"。"""
+    import builtins
+
+    assert (
+        _run(
+            ["-C", str(proj), "verify", "--build", "--pdf", "--backend", "word", "--levels", "pdf"]
+        )
+        == 0
+    )
+    capsys.readouterr()
+    real_import = builtins.__import__
+
+    def no_pdfium(name, *a, **k):
+        if name == "pypdfium2":
+            raise ImportError("No module named 'pypdfium2' (simulated)")
+        return real_import(name, *a, **k)
+
+    monkeypatch.setattr(builtins, "__import__", no_pdfium)
+    base = ["-C", str(proj), "verify", "--levels", "pdf", "--backend", "word"]
+    assert _run([*base, "--require", "pdf"]) == 1
+    out = capsys.readouterr().out
+    assert "已验证级别：（无）\n" in out, out  # 没有"（后端 word，None 页）"后缀
+    assert "缺 pypdfium2" in out, out
+    assert _run([*base, "--require", "pdf:word"]) == 1
+    assert _run([*base, "--strict"]) == 1
+
+
+def test_record_is_found_by_pdf_location_and_must_claim_that_pdf(proj: Path, capsys):
+    """记录描述的是**这一份** PDF：
+    · 记录按 PDF 的位置找——--docx 指到别处、--pdf-file 指向有记录的 PDF 时应能验（以前误报未知来源）；
+    · 候选记录必须自认是这份 PDF——把 PDF 复制到别处，不得借默认位置那份记录通过验收。"""
+    assert (
+        _run(
+            ["-C", str(proj), "verify", "--build", "--pdf", "--backend", "word", "--levels", "pdf"]
+        )
+        == 0
+    )
+    capsys.readouterr()
+    pdf = _artifact(proj, ".pdf")
+    docx = _artifact(proj, ".docx")
+    elsewhere = proj / "elsewhere.docx"
+    elsewhere.write_bytes(docx.read_bytes())
+    code = _run(
+        [
+            "-C",
+            str(proj),
+            "verify",
+            "--levels",
+            "pdf",
+            "--docx",
+            str(elsewhere),
+            "--pdf-file",
+            str(pdf),
+        ]
+    )
+    assert code == 0 and "已验证级别：pdf（后端 word，1 页）" in capsys.readouterr().out
+
+    orphan = proj / "orphan.pdf"  # 内容相同，但没有自己的记录
+    orphan.write_bytes(pdf.read_bytes())
+    assert (
+        _run(
+            [
+                "-C",
+                str(proj),
+                "verify",
+                "--levels",
+                "pdf",
+                "--pdf-file",
+                str(orphan),
+                "--require",
+                "pdf",
+            ]
+        )
+        == 1
+    )
+    out = capsys.readouterr().out
+    assert "未知渲染后端" in out and "已验证级别：pdf" not in out, out
+
+
 def test_failed_render_with_stale_pdf_is_not_reported_as_verified(
     proj: Path, monkeypatch: pytest.MonkeyPatch, capsys
 ):

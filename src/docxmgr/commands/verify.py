@@ -57,6 +57,14 @@ def _sha256(path: Path) -> str | None:
         return None
 
 
+def _same_file(a: Path, b: Path) -> bool:
+    """两个路径是否指向同一个文件（绝对化 + 规范化后比较；不依赖文件存在）。"""
+    try:
+        return a.resolve(strict=False) == b.resolve(strict=False)
+    except OSError:
+        return False
+
+
 def run(ns: argparse.Namespace) -> int:
     from ..verify import verify_docx, verify_pdf
 
@@ -162,27 +170,45 @@ def run(ns: argparse.Namespace) -> int:
             #   PDF  的 sha256 —— 文件被换过/手工生成过，记录就不再说明它的来源；
             #   DOCX 的 sha256 —— 改稿后只 build 不带 --pdf，PDF 还是原份，但对应的是**旧版面**。
             # 只核 PDF 不核 DOCX 时，一份 5 页的旧 PDF 能给已经变成 7 节的新稿"验收通过"。
-            bj = docx_path.with_suffix(".build.json")
-            if bj.is_file():
+            # 记录描述的是**这一份** PDF：先按 PDF 的位置找（<pdf>.build.json），再看 DOCX 旁边的。
+            # 以前只按 docx_path 找——--docx 指到别处而 --pdf-file 指向有记录的 PDF 时，
+            # 会被误报成"未知渲染后端"（偏保守，但不合理）。
+            # 但候选记录必须**自认是这份 PDF**（记录里的 pdf 路径与眼前这份是同一个文件）：
+            # 否则把 PDF 复制到别处，它能借默认位置那份记录的 pdf_sha256（内容相同）通过验收。
+            candidates = [pdf_path.with_suffix(".build.json"), docx_path.with_suffix(".build.json")]
+            for bj in candidates:
+                if not bj.is_file():
+                    continue
                 import json
 
                 try:
                     rec = json.loads(bj.read_text(encoding="utf-8"))
+                    rec_pdf = Path(rec["pdf"]) if rec.get("pdf") else None
+                    if rec_pdf is not None and not _same_file(rec_pdf, pdf_path):
+                        continue  # 这份记录说的是别的 PDF
                     digest = _sha256(pdf_path)
                     if rec.get("backend") and digest and rec.get("pdf_sha256") == digest:
-                        if rec.get("docx_sha256") and rec["docx_sha256"] != _sha256(docx_path):
+                        # 版面新旧要拿记录里那份 DOCX 比（不是用户 --docx 指的那份）
+                        rec_docx = Path(rec["docx"]) if rec.get("docx") else docx_path
+                        cur = _sha256(rec_docx) or _sha256(docx_path)
+                        if rec.get("docx_sha256") and cur and rec["docx_sha256"] != cur:
                             stale_layout = True
                         else:
                             backend = rec["backend"]
+                        break
                 except Exception:
                     backend = None
         if pdf_path.is_file() and backend:
-            ran.append("pdf")
+            # 先做检查、成功了才记 ran：以前先 ran.append 再调 verify_pdf，导入失败时
+            # "pdf" 已经留在 ran 里——报告既写"已验证 pdf"又写"未验证：缺 pypdfium2"，
+            # --require pdf 与 --strict 都被 "pdf" in ran 骗过（子代理实跑抓到）。
             try:
                 info = verify_pdf(pdf_path, project, c, backend=backend)
-                pages = pages or info["pages"]
             except ImportError:
                 unverified.append("pdf 级（缺 pypdfium2：uv sync --extra pdf）")
+            else:
+                ran.append("pdf")
+                pages = pages or info["pages"]
         elif pdf_path.is_file() and stale_layout:
             unverified.append(
                 "pdf 级（PDF 是上一次构建的版面：DOCX 已重新生成而 PDF 未更新——加 --build --pdf 重新导出）"
@@ -220,10 +246,12 @@ def run(ns: argparse.Namespace) -> int:
     }
     emit(c, fmt=ns.format, command="verify", extra=extra)
     if ns.format == "text":
+        # 后缀只在 pdf 级真的验过时才写：以前 backend 非空就加，缺 pypdfium2 时会打印
+        # "已验证级别：（无）（后端 word，None 页）"——什么都没验，却像验过了只是页数未知。
         note(
             ns,
             f"已验证级别：{', '.join(ran) or '（无）'}"
-            + (f"（后端 {backend}，{pages} 页）" if backend else ""),
+            + (f"（后端 {backend}，{pages} 页）" if backend and "pdf" in ran else ""),
         )
         if unverified:
             note(ns, "未验证项：")
