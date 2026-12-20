@@ -128,12 +128,14 @@ def project_fonts(project) -> set[str]:
     真正的字体在基准模板 .docx 的 styles.xml（每个样式的 w:rFonts）。读它，所以核心不用硬编码
     任何具体字体（H6），换模板就换字体集合。
     """
-    try:
-        import zipfile
+    import zipfile  # 放在 try 外：except 子句里要用 zipfile.BadZipFile，导入失败时不能在这里求值
 
+    try:
         with zipfile.ZipFile(project.manifest.template_path) as z:
             xml = z.read("word/styles.xml").decode("utf-8")
-    except OSError, KeyError, AttributeError:
+    except OSError, KeyError, AttributeError, zipfile.BadZipFile:
+        # BadZipFile 不是 OSError 的子类：模板 .docx 是 LFS 指针 / 被截断时 zipfile 抛它。
+        # 以前没接住，lint 直接崩（退出 5）。读不到字体就不判 SVG 字体（没有依据）。
         return set()
     # 不能对整份 XML 扫属性：w:lang 里也有 w:eastAsia="zh-CN"（那是语言代码，不是字体）
     return {
@@ -309,10 +311,7 @@ def check_assets(
             data = abs_path.read_bytes()
             if len(data) < 400 and LFS_POINTER.search(data):
                 f.is_pointer = True
-                m = LFS_OID.search(data)
-                f.pointer_oid = m.group(1).decode() if m else None
-                m = LFS_SIZE.search(data)
-                f.pointer_size = int(m.group(1)) if m else None
+                f.pointer_oid, f.pointer_size = parse_lfs_pointer(data)
             else:
                 f.sha256 = hashlib.sha256(data).hexdigest()
                 f.media_type = sniff(data, abs_path.suffix)
@@ -401,6 +400,22 @@ def check_assets(
                     )
                 )
     return report
+
+
+def parse_lfs_pointer(data: bytes) -> tuple[str | None, int | None]:
+    """从 LFS 指针内容里取 oid（十六进制串）与本体字节数。取不到的那项为 None。"""
+    m = LFS_OID.search(data)
+    oid = m.group(1).decode() if m else None
+    m = LFS_SIZE.search(data)
+    return oid, int(m.group(1)) if m else None
+
+
+def lfs_pointer_tail(oid: str | None, size: int | None) -> str:
+    """ "，本体 482.1 kB（oid sha256:9b2f5c8e1d3a…）"——LFS 指针诊断里定位本体用的那段。
+    图片（ASSET/LFS-POINTER）与基准模板（CFG/TEMPLATE-LFS-POINTER）共用，只写一遍。"""
+    size_part = f"，本体 {_human_size(size)}" if size else ""
+    oid_part = f"（oid sha256:{oid[:12]}…）" if oid else ""
+    return size_part + oid_part
 
 
 def _human_size(n: int) -> str:

@@ -97,7 +97,26 @@ def load_project(root: Path, collector: Collector | None = None) -> Project | No
             )
     check_unknown_rules(profile, manifest.overrides.get("rules"), collector)
     rules = resolve_rules(profile, manifest.overrides.get("rules"), manifest_path, collector)
-    check_template_hash(manifest, collector, _sha256(manifest.template_path))
+    if _is_lfs_pointer(manifest.template_path):
+        # 模板进 LFS 是任务书允许的；只剩指针是"缺资产"的第一等场景。以前 build / check 报
+        # "母版被替换或损坏"（把人引向错误的方向），lint 更是直接崩（退出 5）。
+        from .assets import lfs_pointer_tail, parse_lfs_pointer
+
+        oid, size = parse_lfs_pointer(manifest.template_path.read_bytes())
+        tail = lfs_pointer_tail(oid, size)
+        rel = manifest.template_path.relative_to(root).as_posix()
+        collector.add(
+            Diagnostic(
+                "CFG/TEMPLATE-LFS-POINTER",
+                get("CFG/TEMPLATE-LFS-POINTER").default,
+                f"基准模板是 Git LFS 指针而非本体：{rel}{tail}",
+                expected="真实的模板 .docx（二进制）",
+                suggestion=f'git lfs pull --include="{rel}"',
+                location=Location(file=str(manifest_path)),
+            )
+        )
+    else:
+        check_template_hash(manifest, collector, _sha256(manifest.template_path))
 
     proj = Project(
         root=root, manifest=manifest, profile=profile, roles=roles, rules=rules, collector=collector
@@ -119,6 +138,16 @@ def load_project(root: Path, collector: Collector | None = None) -> Project | No
                 )
             )
     return proj
+
+
+def _is_lfs_pointer(path: Path) -> bool:
+    """文件小且首行是 Git LFS 指针的版本行。只看文件头，不读整个文件。"""
+    try:
+        if path.stat().st_size > 400:
+            return False
+        return path.read_bytes().startswith(b"version https://git-lfs.github.com/spec/v1")
+    except OSError:
+        return False
 
 
 def _sha256(path: Path | None) -> str | None:

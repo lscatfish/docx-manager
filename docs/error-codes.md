@@ -66,6 +66,7 @@
 | `CFG/RULE-UNKNOWN` | 未知规则 | error | error | TOOL | core |  | active | 覆盖了一个不存在的规则 ID |
 | `CFG/SCHEMA` | 配置文件结构 | error | error | TOOL | core |  | active | TOML 结构不符合 schema：未知键、类型错误、缺必填项、schema_version 不支持 |
 | `CFG/TEMPLATE-HASH-MISMATCH` | 基准模板哈希不符 | error | error | TOOL | core |  | active | 模板文件 sha256 与清单登记不一致（母版被替换或损坏） |
+| `CFG/TEMPLATE-LFS-POINTER` | 基准模板是 LFS 指针 | error | error | TOOL | core |  | active | templates/ 下的 .docx 只剩 Git LFS 指针而非本体（模板没拉下来） |
 | `CFG/TOML-SYNTAX` | TOML 语法 | error | error | TOOL | core |  | active | TOML 解析失败 |
 | `CFG/UNKNOWN-RENDERER` | 未知渲染器 | error | info | TOOL | core |  | active | roles.<role>.renderer 不是 markdown/cover/toc/bibliography |
 | `CFG/UNKNOWN-ROLE` | 未知角色 | error | error | TOOL | core |  | active | parts[].role 未在 profile.roles 或项目 roles 中定义 |

@@ -890,3 +890,44 @@ def test_part_filter_on_a_part_without_source_says_so(tmp_path: Path, capsys):
     assert code == 3
     assert "没有 Markdown 源文件" in err, err
     assert "没有匹配到任何部件" not in err, err
+
+
+def _template_as_pointer(root: Path) -> Path:
+    """把项目的基准模板换成 LFS 指针（oid / size 取自原文件）。"""
+    tpl = root / "templates" / "base.docx"
+    orig = tpl.read_bytes()
+    import hashlib
+
+    tpl.write_bytes(
+        b"version https://git-lfs.github.com/spec/v1\n"
+        + f"oid sha256:{hashlib.sha256(orig).hexdigest()}\n".encode()
+        + f"size {len(orig)}\n".encode()
+    )
+    return tpl
+
+
+def test_template_that_is_an_lfs_pointer_is_reported_not_crashed(tmp_path: Path, capsys):
+    """基准模板进 LFS 是任务书明确允许的；只剩指针是"缺资产"的第一等场景。
+    以前 lint 直接崩（退出 5，zipfile.BadZipFile——它不是 OSError，project_fonts 没接住），
+    build / check 则报"母版被替换或损坏"，把人引向错误的方向。现在：不崩、如实说是 LFS 指针、
+    给最小补拉建议。"""
+    from helpers import _run
+
+    root = init_project(tmp_path, title="模板指针")
+    (root / ".gitattributes").write_text(
+        "templates/*.docx filter=lfs diff=lfs merge=lfs -text\n", encoding="utf-8"
+    )
+    _template_as_pointer(root)
+    for args in (["lint"], ["assets", "check"], ["build"]):
+        capsys.readouterr()
+        code = _run(["-C", str(root), *args])
+        out = capsys.readouterr().out
+        assert code == 3, f"{args}：配置错应退出 3，实际 {code}\n{out}"
+        assert "内部错误" not in out and "BadZipFile" not in out, out
+    out = capsys.readouterr().out
+    assert _run(["-C", str(root), "lint"]) == 3
+    out = capsys.readouterr().out
+    (ptr,) = [ln for ln in out.splitlines() if "CFG/TEMPLATE-LFS-POINTER" in ln]
+    assert "templates/base.docx" in ptr, ptr
+    assert 'git lfs pull --include="templates/base.docx"' in ptr, ptr  # 最小补拉
+    assert "母版被替换" not in out, "真实原因是 LFS 指针，别说成母版被换"

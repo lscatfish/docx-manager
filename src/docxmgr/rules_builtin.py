@@ -66,6 +66,11 @@ for rid, title, desc in [
         "基准模板哈希不符",
         "模板文件 sha256 与清单登记不一致（母版被替换或损坏）",
     ),
+    (
+        "CFG/TEMPLATE-LFS-POINTER",
+        "基准模板是 LFS 指针",
+        "templates/ 下的 .docx 只剩 Git LFS 指针而非本体（模板没拉下来）",
+    ),
     ("CFG/PROFILE-VERSION", "profile 版本", "清单锁定的 profile 版本与实际不符"),
     ("CFG/PROFILE-NOT-FOUND", "profile 不存在", "内置 profile 名未登记，或 profile 路径不存在"),
     ("CFG/RULE-UNKNOWN", "未知规则", "覆盖了一个不存在的规则 ID"),
