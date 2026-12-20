@@ -686,6 +686,11 @@ for rid, title, desc in [
     ("STRUCT/FIG-GROUP-WITHOUT-CAPTION", "图组无总题", "多张子图缺 `: 总题 {#fig:id}`"),
     ("STRUCT/IMAGE-IN-TABLE", "表格内放图", "单元格禁止放图片；图组用连续图片行"),
     ("STRUCT/TABLE-NO-HEADER", "表格无表头", "管道表必须有表头行与分隔行"),
+    (
+        "DOCX/DIRECT-FORMAT",
+        "直接格式",
+        "正文/标题/题注样式的 run 带直接字符格式（字号/粗斜/字体/下划线/颜色）；格式应一律经样式（ADR 004）",
+    ),
 ]:
     _r(rid, title, desc)
 
@@ -754,6 +759,29 @@ ACTIVE_NOW = {
     "TEXT/QUOTE-STRAIGHT",
     "TEXT/SPACE-ZH-EN",
     "XREF/LITERAL-REF",
+    # 阶段 3 verify（DOCX 级 / PDF 级）
+    "DOCX/CAPTION-ADJACENCY",
+    "DOCX/DIRECT-FORMAT",
+    "DOCX/EASTASIA-FONT",
+    "DOCX/EMPTY-PARA-RUN",
+    "DOCX/EXTERNAL-LINK",
+    "DOCX/IMAGE-EMBEDDED",
+    "DOCX/OMML-COUNT",
+    "DOCX/PAGE-FIELD",
+    "DOCX/PAGE-SETUP",
+    "DOCX/SECTION-NUMBERING",
+    "DOCX/SOFT-RETURN",
+    "DOCX/TABLE-BORDER",
+    "DOCX/TEXT-SUBSCRIPT",
+    "DOCX/TOC-FIELD",
+    "DOCX/TRACKED-CHANGES",
+    "DOCX/UNMAPPED-STYLE",
+    "PDF/BLANK-PAGE",
+    "PDF/FONT-UNEXPECTED",
+    "PDF/NOT-VERIFIED",
+    "PDF/ORPHAN-HEADING",
+    "PDF/PAGE-COUNT",
+    "PDF/TABLE-SPLIT",
 }
 for _rid in ACTIVE_NOW:
     STATUS[_rid] = "active"

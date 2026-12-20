@@ -406,3 +406,11 @@ align = "center"
 line_multiple = 100
 space_before_pt = 0
 space_after_pt = 0
+
+# 字符样式：上标引用 [1]（GB/T 7714 顺序编码制）。渲染器对 [@key] 引用 run 用 rStyle=Citation，
+# 不写直接格式 vertAlign（ADR 004）。based_on 必须是字符样式或省略。
+[[styles]]
+name = "Citation"
+type = "character"
+size_pt = 11
+superscript = true

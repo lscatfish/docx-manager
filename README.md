@@ -41,9 +41,10 @@ uv run docxmgr verify          # 源稿 / DOCX / PDF 三级验收          —�
 ## 开发
 
 ```bash
-uv run pytest -q          # 43 passed
+uv run pytest -q          # 128 passed
 uv run ruff check . && uv run ruff format --check .
 ```
 
+- 另有 4 个 `word` 标记的真实渲染测试需桌面版 Word（`uv run pytest -q -m word`），默认不跑。
 - 许可证：暂为私有（见 `docs/open-questions.md` Q08）。
 - 本仓库不含任何比赛/队伍/私有工程内容；`docs/stage-0/` 的勘察档案公开发布前需脱敏。

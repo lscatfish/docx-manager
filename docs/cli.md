@@ -53,9 +53,9 @@ docxmgr [全局选项] COMMAND [ACTION] [参数]
 | 码 | 常量 | 含义 | 典型情形 |
 |---|---|---|---|
 | 0 | OK | 通过（可能有 warn / info） | 命令成功；`template check`、`lint` 没有 error；`build` 没有 error 且要求的 PDF 已生成 |
-| 1 | DIAGNOSTICS | 存在 error 级诊断，或要求的验收级别未被验证 | `lint` 发现源稿问题；`template check` 发现 `DOCX/STYLE-MISSING` 或 `CFG/PROFILE-NOT-FOUND`；profile 加载失败；`build` 渲染时有 error（产物仍写出）、`--strict` 下有 warn，或要求了 `--pdf` 却没有可用的渲染后端 |
+| 1 | DIAGNOSTICS | 存在 error 级诊断，或要求的验收级别未被验证 | `lint` 发现源稿问题（或带出项目配置的 error）；`template check` 发现 `DOCX/STYLE-MISSING` 或 `CFG/PROFILE-NOT-FOUND`；profile 加载失败；`build` 渲染时有 error（产物仍写出）、`--strict` 下有 warn，或要求了 `--pdf` 却没有可用的渲染后端 |
 | 2 | USAGE | 命令行参数错误 | 未知子命令、缺必填参数、全局选项写在子命令之后、`init` 的目标已有 `document.toml` 而未加 `--force`、`build --backend` 给了合法值以外的值 |
-| 3 | CONFIG | 项目 / 配置无效 | 找不到项目；规则 ID 不存在；`rules explain` 时项目配置有 error；`build` 加载项目时有 error（默认不渲染） |
+| 3 | CONFIG | 项目 / 配置无效 | 找不到项目；规则 ID 不存在；`rules explain` 时项目配置有 error；`build` 加载项目时有 error（默认不渲染）；`lint --part` 给了不存在的部件 ID |
 | 4 | ENVIRONMENT | 环境前置条件缺失（渲染后端、公式转换器、字体） | `template measure` / `template show` 的文件不存在或不是有效的 `.docx`；`build --keep-going` 时基准模板文件缺失；文件无法访问（是目录、无权限） |
 | 5 | INTERNAL | 未预期内部错误 | 未捕获的异常（`Ctrl+C` 也按此码退出）；用 `--debug` 重跑可看到完整堆栈 |
 
@@ -255,8 +255,10 @@ docxmgr rules export [--format {json,markdown}] [-o OUTPUT]
 ```
 
 每条规则有两种状态：**active** 是已有检查实现、会触发；**planned** 是已登记、将在对应阶段实现，
-现在不会触发。`rules list` 默认只列 active，加 `--all` 才列全；状态以 `rules list` / `error-codes.md`
-的实时输出为准， 本文各处的条数是 `docx-manager 0.1.0` 当时的数字。
+现在不会触发。`docx-manager 0.1.0` 共 154 条，其中 75 条 active（`rules list` 默认只列这些，加
+`--all` 才列全）：配置层 16 条 `CFG/`，加上 `lint`、`build` 在解析、编号、文字检查与渲染、资产
+链路上实际触发的 59 条；其余 79 条 planned。每条规则当前的状态以 `rules list` 与
+[error-codes.md](error-codes.md) 为准。
 
 ### 6.1 `rules list`
 
@@ -424,6 +426,38 @@ CFG/TOML-SYNTAX — TOML 语法
   "min_level": "error",
   "config_diagnostics": [ { "rule_id": "CFG/RULE-LEVEL-LOCKED", "severity": "error", "…": "…" } ]
 }
+```
+
+**示例 6：profile 关掉的规则，项目可以再打开。** 这一例不用改任何文件，直接在
+`examples/acceptance-report` 上跑。中文基线把"占位 / 待补文字"关掉了，所以 `lint` 不报"待补"
+这类标记，`rules explain` 能告诉你是在哪一层关的：
+
+```console
+> uv run docxmgr -C examples/acceptance-report rules explain TEXT/PLACEHOLDER-TEXT
+TEXT/PLACEHOLDER-TEXT — 占位/待补文字
+  生效级别：off
+  来源层　：profile:<builtin:zh-technical-report.toml>:223
+  参数　　：{}
+  核心默认：error（类别 TEAM；最低 info）
+```
+
+来源层说明是 profile 那一层关的（随包的 `zh-technical-report.toml` 第 223 行 `level = "off"`）。
+不改随包的 profile，在项目的 `document.toml` 里覆盖：
+
+```toml
+[overrides.rules."TEXT/PLACEHOLDER-TEXT"]
+level = "warn"
+```
+
+再跑一次，级别由项目层决定，优先级最高：
+
+```console
+> uv run docxmgr -C examples/acceptance-report rules explain TEXT/PLACEHOLDER-TEXT
+TEXT/PLACEHOLDER-TEXT — 占位/待补文字
+  生效级别：warn
+  来源层　：project:<项目目录的绝对路径>\document.toml
+  参数　　：{}
+  核心默认：error（类别 TEAM；最低 info）
 ```
 
 **退出码。** 0；3 找不到项目、规则 ID 不存在，或项目配置有 error（示例 5）；
@@ -665,7 +699,153 @@ Schema 为 draft 2020-12，`$id` 形如 `https://docx-manager.invalid/schema/doc
 
 ## 9. `docxmgr lint`：源稿级检查
 
-<!-- LINT-SECTION-PENDING -->
+**用途。** 只读地检查 Markdown 源稿与项目清单，回答"这份稿子合不合规范"：受限 Markdown 方言
+（`MD/`：原始 HTML、脚注、删除线、制表符、CRLF……）、标题（手写编号、层级过深或跳跃）、图表与
+公式的结构（`STRUCT/`）、交叉引用（`XREF/`：悬空引用、手写显示号）、公式（`MATH/`：`\tag`、
+空公式），以及措辞层面的文字规范（`TEXT/`：直引号、中英文间空格、半角标点、连续空格、行尾
+空格、占位文字）。**默认只报告，不改任何文件。**
+
+哪些规则生效、是什么级别由项目决议决定（6.3）：`off` 的不跑，尚未实现的（planned）也不跑——
+所以 `lint` 通过的含义是"已实现的规则都过了"。`build` 不做这些文字规范检查（第 10 节）。
+例如中文基线把 `TEXT/PLACEHOLDER-TEXT` 关成了 `off`，`lint` 就不报"待补 / TODO"这类标记；
+想让它报，在项目的 `[overrides.rules]` 里打开即可（6.3 示例 6）。
+项目里没有登记进 `[[parts]]` 的 `.md` 文件也会报（`MD/FILE-NOT-IN-MANIFEST`，warn）；
+`README.md` 与 `build/`、`templates/`、`.scratch/` 等目录里的不算。
+
+```text
+docxmgr lint [--fix] [--dry-run] [--strict] [--part ID]…
+```
+
+| 参数 | 必填 | 说明 |
+|---|---|---|
+| `--fix` | 否 | 把**确定性修订**（见下表）写回源文件。加 `--quiet` 只是不打印"已修订"行，文件照样写。 |
+| `--dry-run` | 否 | 只与 `--fix` 搭配：打印将要应用的 unified diff，**不写文件**。单独给没有作用。 |
+| `--strict` | 否 | warn 也算失败：有 warn 时退出 1。 |
+| `--part ID` | 否 | 只对 `[[parts]]` 中 `id` 为 ID 的部件跑逐文件检查，可重复给出；ID 不存在时退出 3。编号与交叉引用仍然对全部部件做，跨部件的引用不会因此假报。 |
+
+**示例 1：干净的项目。** 没有诊断时只有一行摘要；仓库的两套样例都是 0：
+
+```console
+> uv run docxmgr -C examples/acceptance-report lint
+0 error, 0 warn, 0 info
+```
+
+**示例 2：有问题的源稿。** 在 `examples/acceptance-report/body/01_overview.md` 末尾追加这几行
+（标题带手写编号、直引号、半角逗号、连续空格、手写显示号、公式里写了 `\tag`）：
+
+```markdown
+### 3.1.1 总体设计 {#sec:design}
+
+本报告采用"双层架构"方案, 包括感知与决策两层。  这里有两个空格。系统构成如图2.1所示。
+
+$$ y = ax^2 \tag{1} $$
+```
+
+```console
+> uv run docxmgr -C examples/acceptance-report lint
+body/01_overview.md [warn] TEXT/DOUBLE-SPACE: 连续多个空格  ⟪。  这⟫
+body/01_overview.md [error] TEXT/PUNCT-FULLWIDTH: 中文句子里用了半角标点：'案,'（建议：改为全角 ，；：！？）  ⟪案,⟫
+body/01_overview.md [error] TEXT/QUOTE-STRAIGHT: 直引号：'"双层架构"'（期望：弯引号 “…”；建议：改为中文弯引号（可 --fix））  ⟪"双层架构"⟫
+body/01_overview.md [warn] XREF/LITERAL-REF: 手写显示号：'图2.1'（期望：交叉引用写 [@fig:id] / [@tab:id] / [@eq:id] / [@sec:id]；建议：改为 [@…] 引用（重排后显示号会自动同步））  ⟪图2.1⟫
+body/01_overview.md:44 [error] MD/HEADING-NUMBER-HANDWRITTEN: 手写标题编号：'3.1.1 总体设计'（期望：只写标题文字，编号自动生成；建议：改为 # 总体设计 {#sec:id}）  ⟪3.1.1 总体设计⟫
+body/01_overview.md:48:13 [error] MATH/TAG-NOT-ALLOWED: 手写公式编号 \tag{}：'$$ y = ax^2 \\tag{1} $$'（建议：删除 \tag，用 $$ {#eq:id}）  ⟪$$ y = ax^2 \tag{1} $$⟫
+
+摘要：4 error, 2 warn, 0 info
+```
+
+怎么读：
+
+- 位置是 `文件:行[:列]`。文字类规则（`TEXT/`）和手写显示号目前**只报到文件**，没有行号——
+  拿行尾 `⟪…⟫` 里的原文片段去文件里搜。诊断按位置、规则 ID 排序，所以不带行号的排在前面。
+- 级别来自项目决议：`TEXT/DOUBLE-SPACE`、`XREF/LITERAL-REF` 默认 warn，其余四条是 error，
+  所以摘要 `4 error, 2 warn`，退出 1。
+
+**示例 3：`--strict`。** 只有 warn 时默认退出 0，加 `--strict` 退出 1，输出不变。把上面追加的
+内容换成一句带连续空格的话（`本段末尾有连续空格。  完。`）：
+
+```console
+> uv run docxmgr -C examples/acceptance-report lint
+body/01_overview.md [warn] TEXT/DOUBLE-SPACE: 连续多个空格  ⟪。  完⟫
+
+摘要：0 error, 1 warn, 0 info
+> uv run docxmgr -C examples/acceptance-report lint --strict
+body/01_overview.md [warn] TEXT/DOUBLE-SPACE: 连续多个空格  ⟪。  完⟫
+
+摘要：0 error, 1 warn, 0 info
+```
+
+**示例 4：`--fix --dry-run`。** 先看 diff，不写文件。接示例 2：
+
+```console
+> uv run docxmgr -C examples/acceptance-report lint --fix --dry-run
+--- <项目目录的绝对路径>\body\01_overview.md
++++ <项目目录的绝对路径>\body\01_overview.md (fixed)
+@@ -43,6 +43,6 @@
+ 
+-### 3.1.1 总体设计 {#sec:design}
++### 总体设计 {#sec:design}
+ 
+-本报告采用"双层架构"方案, 包括感知与决策两层。  这里有两个空格。系统构成如图2.1所示。
++本报告采用“双层架构”方案， 包括感知与决策两层。 这里有两个空格。系统构成如图2.1所示。
+ 
+-$$ y = ax^2 \tag{1} $$
++$$ y = ax^2 $$
+body/01_overview.md [warn] TEXT/DOUBLE-SPACE: 连续多个空格  ⟪。  这⟫
+…（诊断同示例 2，共 6 条）
+
+摘要：4 error, 2 warn, 0 info
+将修订 1 个文件
+```
+
+diff 在前，诊断与摘要在后，最后一行 `将修订 N 个文件`（`--quiet` 不打印）。确认无误后去掉
+`--dry-run` 才真正写入，最后一行变成 `已修订 N 个文件`。`--format json` 下不打印 diff，
+输出是纯 JSON，多出 `fixes_applied`（`--dry-run` 时恒为 0）与 `dry_run` 两个字段。
+
+`--fix` 只做"改写法、不改意思"的确定性修订，并且只对项目里**没有关成 `off`** 的可修复规则做
+对应的修订（英文基线关了 `TEXT/QUOTE-STRAIGHT`，就不会去改引号）：
+
+| 规则 | 修订 |
+|---|---|
+| `MD/HEADING-NUMBER-HANDWRITTEN` | 删掉标题文字开头的编号（`### 3.1.1 总体设计` → `### 总体设计`）。 |
+| `MATH/TAG-NOT-ALLOWED` | 删掉**行间公式**（`$$…$$`，单行或多行块）里的 `\tag{…}`，`{#eq:id}` 等属性保留。行内 `$…$` 和代码块里的 `\tag` 既不报也不改。 |
+| `TEXT/QUOTE-STRAIGHT` | `"…"` → `“…”`。 |
+| `TEXT/PUNCT-FULLWIDTH` | 汉字后的半角 `,` `.` `;` `:` → 全角 `，` `。` `；` `：`。 |
+| `TEXT/DOUBLE-SPACE` | 连续空格 → 一个空格。 |
+| `MD/UNSUPPORTED-HARD-BREAK` | 删掉行尾两个空格的硬换行。 |
+| `TEXT/TRAILING-SPACE` | 删掉行尾的空格与制表符。 |
+| `MD/UNSUPPORTED-ENTITY` | `&amp;` → `&`。 |
+
+永远不碰：围栏代码块、行内公式 `$…$`、HTML 注释、链接与图片路径、URL、行内代码；行间公式块
+`$$…$$` 里只删 `\tag{…}`，别的一律不动。手写显示号这类需要人判断的问题不自动改——所以
+`--fix` 之后要再跑一次 `lint`。
+
+`rules list` 里带 `fix` 标记的规则目前共 12 条，上表是其中 `--fix` 已实现的 8 条；
+`MD/BOM`、`MD/LEGACY-EMBED`、`MD/TAB`、`TEXT/SPACE-ZH-EN` 标了可修复，但 `--fix` 还没有做，
+需要手改。
+
+**示例 5：`--part`。** 只看某一章：
+
+```console
+> uv run docxmgr -C examples/acceptance-report lint --part ch-overview
+…（只列 ch-overview 这一个部件的诊断）
+> uv run docxmgr -C examples/acceptance-report lint --part nope
+错误：未找到部件 ['nope']
+```
+
+ID 取自 `document.toml` 的 `[[parts]].id`，可重复给出（`--part abstract --part ch-results`）。
+后一条退出 3。
+
+**退出码。**
+
+| 码 | 何时 |
+|---|---|
+| 0 | 没有 error（`--strict` 时也没有 warn）。`--fix` 模式下只要项目能加载就是 0，哪怕诊断里还有改不了的 error。 |
+| 1 | 有 error 级诊断；`--strict` 下有 warn。 |
+| 3 | 不在项目内；项目加载不了；`--part` 给了不存在的部件 ID。 |
+
+注意 `lint` 与 `build`、`rules explain` 的一点差别：项目配置本身有 error（例如模板哈希不符
+`CFG/TEMPLATE-HASH-MISMATCH`）时，`lint` 照常检查源稿，把配置的 error 一并计入结果，退出 **1**
+（另两个命令是 3）。
 
 ## 10. `docxmgr build`：构建 DOCX 与 PDF
 
@@ -904,6 +1084,10 @@ uv run docxmgr schema export --only document
   （`ASSET/CONVERTER-MISSING`）、`--pdf` 没有渲染后端，目前分别是 error 级诊断与"PDF 未生成"，
   退出 1；只有文件不存在或打不开才是 4。
 - **定位精度不一。** `rules explain` 的项目层来源只到文件，不带行号。
+- **`lint` 的三个行为要知道。** 文字类规则（`TEXT/`）和手写显示号只报到文件，没有行号，靠行尾
+  `⟪…⟫` 的原文片段去搜；项目配置本身有 error（如模板哈希不符）时 `lint` 退出 1 而不是 3，
+  `--fix` 模式则恒为 0；`rules list` 里带 `fix` 标记的 12 条规则里，`--fix` 只实现了 8 条
+  （第 9 节）。
 - **ADR 里规划、尚未实现：** ADR 005 的构建元数据 `build/*.build.json`、`--timings`、
   `--require <级别>:<后端>`；ADR 003 的 pandoc 公式兜底还没接入（公式只走 Office 的
   `MML2OMML.XSL`）。

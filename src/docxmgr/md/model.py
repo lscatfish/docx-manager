@@ -244,3 +244,27 @@ def iter_inlines(blocks) -> list[Inl]:
 
     blk(blocks)
     return out
+
+
+def plain_text(nodes) -> str:
+    """行内节点的纯文本（递归展开 Emph/Link；XRef/Cite 取其占位文本，LineBreak/SoftBreak 取空格）。
+
+    注意不能只 join ``n.text``：Emph 没有 text 属性，``**关键词**：…`` 会被漏掉"关键词"。
+    """
+    parts: list[str] = []
+
+    def go(ns):
+        for n in ns:
+            if isinstance(n, Text | Code | Math):
+                parts.append(n.text if not isinstance(n, Math) else n.latex)
+            elif isinstance(n, Emph | Link):
+                go(n.children)
+            elif isinstance(n, XRef | Cite):
+                parts.append(getattr(n, "text", "") or "")
+            elif isinstance(n, LineBreak | SoftBreak):
+                parts.append(" ")
+            elif isinstance(n, Raw):
+                parts.append(n.raw)
+
+    go(nodes)
+    return "".join(parts)

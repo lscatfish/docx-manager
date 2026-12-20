@@ -73,7 +73,7 @@ def test_spec_with_unknown_key_is_rejected_with_path(tmp_path: Path):
     c = Collector()
     assert load_spec(spec, c) is None
     text = " ".join(d.format_text() for d in c.items)
-    assert "styles[30].colour" in text and "'color'" in text  # 路径 + 最近键建议
+    assert "styles[31].colour" in text and "'color'" in text  # 路径 + 最近键建议
 
 
 def test_measure_reports_page_and_styles(tmp_path: Path):

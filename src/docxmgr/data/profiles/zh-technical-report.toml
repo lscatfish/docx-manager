@@ -147,6 +147,7 @@ field = true
 "toc.2" = "TOC 2"
 "toc.3" = "TOC 3"
 "bibliography" = "Bibliography"
+"citation" = "Citation" # 字符样式：上标引用 [1]（GB/T 7714 顺序编码制）；模板需定义 type="character"
 "cover.title" = "Cover Title"
 "cover.subtitle" = "Cover Subtitle"
 "cover.field" = "Cover Field"

@@ -375,3 +375,10 @@ align = "center"
 line_multiple = 100
 space_before_pt = 0
 space_after_pt = 0
+
+# 字符样式：上标引用 [1]（GB/T 7714 顺序编码制）。渲染器对 [@key] 引用 run 用 rStyle=Citation。
+[[styles]]
+name = "Citation"
+type = "character"
+size_pt = 11
+superscript = true

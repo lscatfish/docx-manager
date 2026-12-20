@@ -40,6 +40,7 @@ STYLE = Table(
         "shading": Str(),  # 单元格/段落底纹 RRGGBB
         "bottom_border_eighth_pt": Int(0, 48),
         "underline": Bool(),
+        "superscript": Bool(),  # 字符样式用：上标引用 [1]
         "numbering": Str(),  # 引用 [[numbering]] 的 id（列表样式）
     }
 )

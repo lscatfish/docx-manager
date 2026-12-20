@@ -66,14 +66,24 @@ def docx_to_pdf(docx: Path, pdf: Path, *, backend: str = "auto", update_fields: 
     raise RenderBackendError("无可用渲染后端。" + "；".join(errors))
 
 
-def _word_docx_to_pdf(docx: Path, pdf: Path, *, update_fields: bool = True) -> None:
+def _word_docx_to_pdf(
+    docx: Path, pdf: Path, *, update_fields: bool = True, save_updated: bool = False
+) -> None:
+    """Word COM：更新域/目录 → 导出 PDF。
+
+    **默认不把刷新后的域写回 .docx**：Word 的 SaveAs 会重写整个 styles.xml（styleId 变成 a1/14/21、
+    样式名本地化为"书目1"、删掉未用样式、插入空段），破坏我们精心构建的结构——正是 ADR 007 说的
+    "Word 重写 XML"的有损面。.docx 保留 python-docx 写出的干净 OOXML；目录在 Word 打开时按 F9 刷新
+    （verify 的 DOCX/TOC-FIELD 对这种占位只记 info，不当 error）。save_updated=True 仅供实验/调试。
+    """
     import win32com.client
 
-    word = win32com.client.DispatchEx("Word.Application")
-    word.Visible = False
-    word.DisplayAlerts = 0
+    tmp_docx = docx.with_suffix(".tmp.updated.docx")
     try:
-        dc = word.Documents.Open(str(docx), AddToRecentFiles=False, ReadOnly=True)
+        word = win32com.client.DispatchEx("Word.Application")
+        word.Visible = False
+        word.DisplayAlerts = 0
+        dc = word.Documents.Open(str(docx), AddToRecentFiles=False, ReadOnly=not save_updated)
         try:
             if update_fields:
                 dc.Fields.Update()
@@ -83,8 +93,12 @@ def _word_docx_to_pdf(docx: Path, pdf: Path, *, update_fields: bool = True) -> N
             tmp = pdf.with_suffix(".tmp.pdf")
             dc.ExportAsFixedFormat(str(tmp), 17)  # wdExportFormatPDF
             tmp.replace(pdf)
+            if save_updated and update_fields:
+                dc.SaveAs2(str(tmp_docx), FileFormat=16)  # wdFormatXMLDocument
         finally:
             dc.Close(False)
+        if save_updated and update_fields and tmp_docx.is_file():
+            tmp_docx.replace(docx)  # 文档已关闭，文件不再被锁
     finally:
         word.Quit()
 

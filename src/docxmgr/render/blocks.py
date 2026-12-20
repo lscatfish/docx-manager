@@ -42,6 +42,7 @@ from ..md.model import (
     SoftBreak,
     Text,
     XRef,
+    plain_text,
 )
 from ..md.model import Table as MdTable
 from ..md.numbering import NumberingResult, xref_text
@@ -94,6 +95,11 @@ class RenderContext:
         if name and name in {s.name for s in self.doc.styles}:
             return name
         return fallback
+
+    def has_style(self, key: str) -> bool:
+        """profile [styles] 是否定义了该键，且文档里真有这个样式（含字符样式）。"""
+        name = self.styles.get(key)
+        return bool(name) and name in {s.name for s in self.doc.styles}
 
     def bookmark(self, node_id: str) -> str:
         """ID → 合法书签名（字母数字下划线，≤40 字符）；同一 ID 稳定。"""
@@ -197,9 +203,10 @@ def _heading(ctx: RenderContext, h: Heading, container) -> Paragraph:
 
 
 def _para(ctx: RenderContext, para: Para, container, *, style_key: str = "body") -> Paragraph:
-    # 以"关键词："/"Keywords:"开头的段落用 keywords 样式（profile 可配 keywords_prefixes）
+    # 以"关键词："/"Keywords:"开头的段落用 keywords 样式（profile 可配 keywords_prefixes）。
+    # 必须用 plain_text 递归展开：源稿写的是 **关键词**：…（Emph 没有 .text，直接 join 会漏掉"关键词"）
     prefixes = ctx.profile.data.get("keywords_prefixes") or ("关键词", "Keywords", "关键字")
-    text = "".join(getattr(c, "text", "") for c in para.children)
+    text = plain_text(para.children)
     if style_key == "body" and any(text.strip().startswith(pfx) for pfx in prefixes):
         style_key = "keywords"
     p = _add_par(ctx, style_key, container=container)
@@ -277,7 +284,11 @@ def _inlines(
                 txt = "[" + ",".join(keys) + "]"
             r = add_field(p, "CITATION", display=txt) if False else p.add_run(txt)
             if ctx.profile.data.get("citations", {}).get("superscript", True):
-                r.font.superscript = True
+                # 上标经 Citation 字符样式施加（ADR 004：格式一律经样式），不写直接格式 vertAlign
+                if ctx.has_style("citation"):
+                    r.style = ctx.style("citation")
+                else:
+                    r.font.superscript = True  # 模板未定义 Citation 字符样式时的兜底
         elif isinstance(n, Link):
             r = p.add_run()
             _hyperlink(ctx, p, n.href, n.children)

@@ -21,6 +21,7 @@ from .md.model import (
     Heading,
     ListBlock,
     Para,
+    Quote,
     Raw,
     RawBlock,
     Table,
@@ -335,10 +336,10 @@ def _inlines_of(b: Block) -> list:
             for cell in row:
                 out += list(cell)
         return out
-    if isinstance(b, ListBlock):
+    if isinstance(b, ListBlock | Quote):
         out = []
         for item in b.items:
-            for ib in item:
+            for ib in item if isinstance(item, list) else [item]:
                 out += _inlines_of(ib)
         return out
     return []

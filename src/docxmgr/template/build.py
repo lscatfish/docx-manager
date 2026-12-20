@@ -255,6 +255,8 @@ def _write_style(doc, s: dict, numbering_ids: dict[str, int], d: dict) -> None:
     st.font.italic = bool(s.get("italic", False))
     if s.get("underline") is not None:
         st.font.underline = s["underline"]
+    if s.get("superscript") is not None:
+        st.font.superscript = s["superscript"]
     from docx.shared import RGBColor
 
     st.font.color.rgb = RGBColor.from_string((s.get("color") or "000000").upper())
