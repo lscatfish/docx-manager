@@ -38,6 +38,10 @@ def register(sub: argparse._SubParsersAction) -> None:
         help="作者代号映射（可重复）；没给的作者按出现顺序编 作者1、作者2…",
     )
     i.set_defaults(handler=run, needs_project=True, review_sub="import")
+    cp = sp.add_parser("compare", help="三方比较 A/B/C → 候选补丁与核对表（默认 dry-run，不落盘）")
+    cp.add_argument("incoming_id", help="review import 返回的来稿 ID（in-…）")
+    cp.add_argument("--out", type=Path, help="把比较结果写成 JSON（不给则只打印核对表）")
+    cp.set_defaults(handler=run, needs_project=True, review_sub="compare")
     for name in ("list", "apply"):
         s = sp.add_parser(name, help=f"（阶段 5 后续叶子实现）{name}")
         s.set_defaults(handler=run, needs_project=True, review_sub=name)
@@ -91,7 +95,9 @@ def _git_state(root: Path) -> tuple[str | None, bool | None]:
         return None, None
 
 
-def build_baseline(project, docx: Path, *, pages: int | None, anchors: dict[str, dict]) -> dict:
+def build_baseline(
+    project, docx: Path, *, pages: int | None, anchors: dict[str, dict], paragraphs: list[dict]
+) -> dict:
     """基线登记的内容（不写盘）。baseline_id 内容寻址：源文件哈希 + 模板哈希 + 产物哈希。"""
     root: Path = project.root
     files = [
@@ -120,6 +126,7 @@ def build_baseline(project, docx: Path, *, pages: int | None, anchors: dict[str,
         "template": template,
         "docx": {"sha256": docx_sha, "pages": pages, "bytes": docx.stat().st_size},
         "anchors": {k: anchors[k] for k in sorted(anchors)},
+        "paragraphs": paragraphs,  # 三方比较的 A
     }
 
 
@@ -134,9 +141,13 @@ def _export(ns: argparse.Namespace, c: Collector, project) -> int:
         return CONFIG
     # 锚点来自同一次构建：重新渲染到临时目录拿 anchors 不合适（产物可能与 build/ 里的不一致），
     # 所以从 docx 本身读书签名——书签就在产物里，这正是来稿回收将要用的事实源。
-    anchors = _anchors_from_docx(docx, project)
+    anchors, paragraphs = _read_docx_anchors_and_paragraphs(docx, project)
     record = build_baseline(
-        project, docx, pages=_pages_from_build_record(root, project), anchors=anchors
+        project,
+        docx,
+        pages=_pages_from_build_record(root, project),
+        anchors=anchors,
+        paragraphs=paragraphs,
     )
     out_dir = root / "review" / record["baseline_id"]
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -261,6 +272,105 @@ def _import(ns: argparse.Namespace, c: Collector, project) -> int:
     return OK
 
 
+def _compare_cmd(ns: argparse.Namespace, c: Collector, project) -> int:
+    """review compare <incoming-id>：三方比较，输出候选补丁与核对表；不落盘。"""
+    from ..review.reader import read_draft
+    from ..review.threeway import compare
+
+    root: Path = project.root
+    inbox = root / "review" / "inbox" / ns.incoming_id
+    rec_path = inbox / "incoming.json"
+    if not rec_path.is_file():
+        ids = (
+            sorted(p.name for p in (root / "review" / "inbox").glob("in-*"))
+            if (root / "review" / "inbox").is_dir()
+            else []
+        )
+        print(
+            f"错误：没有这份来稿归档：{ns.incoming_id}"
+            + (f"（已有：{', '.join(ids)}）" if ids else "（先 review import）"),
+            file=sys.stderr,
+        )
+        return CONFIG
+    rec = json.loads(rec_path.read_text(encoding="utf-8"))
+    baseline = None
+    if rec.get("baseline_id"):
+        bl_path = root / "review" / rec["baseline_id"] / "baseline.json"
+        if bl_path.is_file():
+            baseline = json.loads(bl_path.read_text(encoding="utf-8"))
+    draft = read_draft(inbox / "original.docx", section_bookmarks=_all_section_bookmarks(root))
+    result = compare(
+        project,
+        baseline,
+        draft,
+        baseline_id=rec.get("baseline_id"),
+        anchored=rec.get("status") == "anchored" and baseline is not None,
+    )
+    result["incoming_id"] = ns.incoming_id
+    if ns.out:
+        ns.out.write_text(
+            json.dumps(result, ensure_ascii=False, indent=2) + "\n", encoding="utf-8", newline="\n"
+        )
+    emit(c, fmt=ns.format, command="review", extra={"compare": result})
+    if ns.format == "text":
+        _print_compare(result, ns)
+    return OK
+
+
+def _all_section_bookmarks(root: Path) -> set[str]:
+    out: set[str] = set()
+    for f in (root / "review").glob("bl-*/baseline.json"):
+        try:
+            b = json.loads(f.read_text(encoding="utf-8"))
+        except ValueError:
+            continue
+        out |= {
+            v["bookmark"]
+            for v in b.get("anchors", {}).values()
+            if v["bookmark"].startswith("_Ref_sec_")
+        }
+    return out
+
+
+def _print_compare(result: dict, ns) -> None:
+    s = result["summary"]
+    if result["status"] == "unresolved":
+        print(f"来稿 {result.get('incoming_id')}  待处理：{result['note']}")
+        return
+    print(
+        f"来稿 {result.get('incoming_id')}  对基线 {result['baseline_id']}  三方比较（A 基线 / B 来稿 / C 当前 Markdown）"
+    )
+    print("  " + "，".join(f"{KIND_ZH_CMP.get(k, k)} {v}" for k, v in s.items()))
+    for it in result["items"]:
+        v = it["verdict"]
+        head = f"  · [{KIND_ZH_CMP.get(v, v)}] {it.get('anchor_id') or '（无锚点）'}"
+        if v == "candidate":
+            print(f"{head}  {it['kind']}  → 候选补丁 {it['patch']['file']}:{it['patch']['line']}")
+            print(f"      A=C：「{it['A'][:70]}」")
+            print(f"      B  ：「{it['B'][:70]}」")
+        elif v == "conflict":
+            print(f"{head}  {it['kind']}  {it['advice']}")
+            print(f"      A：「{it['A'][:70]}」")
+            print(f"      B：「{it['B'][:70]}」")
+            print(f"      C：「{it['C'][:70]}」")
+        elif v == "comment":
+            print(f"{head}  批注（{it['author']}）：{it['comment']}")
+            print(f"      针对现行文本：「{it['context'][:70]}」")
+        else:
+            print(f"{head}  {it.get('kind', '')}  {it['advice']}")
+    print(f"  {result['note']}")
+
+
+KIND_ZH_CMP = {
+    "candidate": "候选",
+    "conflict": "冲突",
+    "pending": "待处理",
+    "format_only": "纯格式（不采纳）",
+    "comment": "批注",
+    "needs_human": "待人工",
+}
+
+
 def _bookmarks_in(docx: Path) -> set[str]:
     import re
     import zipfile
@@ -313,25 +423,46 @@ def _print_incoming(record: dict, draft, ns) -> None:
         print(f"  归档：{record['incoming_id']}/original.docx（原件逐字节保留）")
 
 
-def _anchors_from_docx(docx: Path, project) -> dict[str, dict]:
-    """产物 docx 里的书签名 ↔ 源稿的稳定 ID：{id: {bookmark, source, label}}。
+def _read_docx_anchors_and_paragraphs(docx: Path, project) -> tuple[dict[str, dict], list[dict]]:
+    """从产物 docx 读：① 稳定 ID → {bookmark, source, label}；② 段落表 A。
 
-    书签就在产物里（_Ref_<id>，':' 换成 '_'），来稿回收时靶它定位段落——不能靠媒体哈希或目录
-    结构（WPS 往返会改写它们）。反推不了 ':' 的位置，所以用源稿的 ID 列表来对。
-    只在源稿里有、docx 里没有的 ID 不记（没有书签就定位不到）。
+    段落表是三方比较的 A（基线审阅稿的每一段）：[{anchor(书签名), index, text}]，text 为纯文本
+    （含表格里的段落）。来稿 B 的段落靠书签定位到节、靠文本与 A 比对；C（当前 Markdown）的段落
+    也靠文本找——不靠序号（渲染时一个 Markdown 块不一定恰好一个段落）。
     """
     import re
     import zipfile
 
+    from lxml import etree
+
     with zipfile.ZipFile(docx) as z:
-        xml = z.read("word/document.xml").decode("utf-8")
-    names = set(re.findall(r'<w:bookmarkStart [^>]*w:name="(_Ref_[^"]+)"', xml))
+        root = etree.fromstring(z.read("word/document.xml"))
+    names = set(
+        re.findall(
+            r'<w:bookmarkStart [^>]*w:name="(_Ref_[^"]+)"', etree.tostring(root, encoding="unicode")
+        )
+    )
     out = {}
     for sid, src, label in _source_anchors(project):
-        name = bookmark_name(sid)  # 与渲染层同一个函数，别在这里猜规则
+        name = bookmark_name(sid)
         if name in names:
             out[sid] = {"bookmark": name, "source": src, "label": label}
-    return out
+    # 段落表：按文档顺序，锚点 = 最近的书签
+    paragraphs: list[dict] = []
+    last = None
+    body = root.find(
+        "w:body", {"w": "http://schemas.openxmlformats.org/wordprocessingml/2006/main"}
+    )
+    W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
+    for idx, p in enumerate(body.iter(f"{W}p")) if body is not None else ():
+        for b in p.iter(f"{W}bookmarkStart"):
+            nm = b.get(f"{W}name") or ""
+            if nm.startswith("_Ref_"):
+                last = nm
+        text = "".join(t.text or "" for t in p.iter(f"{W}t"))
+        if text.strip():
+            paragraphs.append({"anchor": last, "index": idx, "text": text})
+    return out, paragraphs
 
 
 def _source_anchors(project) -> list[tuple[str, str, object]]:
@@ -381,7 +512,7 @@ def run(ns: argparse.Namespace) -> int:
             file=sys.stderr,
         )
         return USAGE
-    if cmd not in ("export", "import"):
+    if cmd not in ("export", "import", "compare"):
         print(f"docxmgr review {cmd}：未实现（阶段 5 后续叶子）", file=sys.stderr)
         return USAGE
     c = Collector()
@@ -391,4 +522,8 @@ def run(ns: argparse.Namespace) -> int:
         if project is not None and not ns.quiet:
             print("错误：项目配置有 error（用 docxmgr lint 看详情）", file=sys.stderr)
         return CONFIG
-    return _export(ns, c, project) if cmd == "export" else _import(ns, c, project)
+    if cmd == "export":
+        return _export(ns, c, project)
+    if cmd == "import":
+        return _import(ns, c, project)
+    return _compare_cmd(ns, c, project)

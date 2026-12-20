@@ -106,7 +106,7 @@ def test_import_archives_the_original_and_links_to_baseline(tmp_path: Path, caps
     root = init_project(tmp_path, title="归档")
     assert _run(["-C", str(root), "build"]) == 0
     assert _run(["-C", str(root), "review", "export"]) == 0
-    incoming = _incoming(root, original_text="这一段")
+    incoming = _incoming(root, original_text="这一段", suffix="的后半句。")
     capsys.readouterr()
     assert _run(["-C", str(root), "review", "import", str(incoming)]) == 0
     out = capsys.readouterr().out
@@ -139,9 +139,14 @@ def test_import_archives_the_original_and_links_to_baseline(tmp_path: Path, caps
     # 不同内容的另一份来稿：各归各的，互不覆盖（固定目录名做不到这一点）
     other = _incoming(root, name="另一份.docx", replace_with="别处改的")
     assert _run(["-C", str(root), "review", "import", str(other)]) == 0
-    boxes = sorted((root / "review" / "inbox").iterdir())
-    assert len(boxes) == 2 and (boxes[0] / "original.docx").read_bytes() == incoming.read_bytes()
-    assert (boxes[1] / "original.docx").read_bytes() == other.read_bytes()
+    boxes = {
+        b.name: b for b in (root / "review" / "inbox").iterdir()
+    }  # 目录名是 in-<sha>，顺序不定
+    assert len(boxes) == 2
+    assert (
+        boxes[f"in-{_sha(incoming)[:12]}"] / "original.docx"
+    ).read_bytes() == incoming.read_bytes()
+    assert (boxes[f"in-{_sha(other)[:12]}"] / "original.docx").read_bytes() == other.read_bytes()
     # 核对表：人可读，列出每条改动的锚点 / 类型 / 删了什么 / 加了什么 / 批注意见
     assert "替换后的新句" in out and "应被替换的旧句" in out and "这句需要补依据。" in out
     assert "_Ref_sec_overview" in out or "sec:overview" in out

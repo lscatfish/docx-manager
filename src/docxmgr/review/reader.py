@@ -45,6 +45,8 @@ class ParagraphChange:
     context: str = ""  # 段落的现行文本（含插入、不含删除），给核对表用
     deleted: str = ""  # 段落里被删的文字合起来
     inserted: str = ""  # 段落里插入的文字合起来
+    prev_context: str = ""  # 来稿里它前一段的现行文本：新增段落的定位靠它
+    prev_is_heading: bool = False  # 前一段是节标题（含节书签）：新增段就插在该节开头
     in_table: bool = False  # 在表格单元格里：核对表里要显眼；结构类修订才标待人工
 
 
@@ -150,6 +152,8 @@ def _read_paragraphs(doc, draft: Draft, section_bookmarks: set[str]) -> None:
     body = doc.find("w:body", NS)
     if body is None:
         return
+    prev_context = ""
+    prev_is_heading = False
     current_section: str | None = None
     last_bookmark: str | None = None  # 调用方没给节书签集合时：最近的书签就是锚点
     # 批注范围：按文档顺序把 commentRangeStart/End 映射到所在段落
@@ -266,6 +270,8 @@ def _read_paragraphs(doc, draft: Draft, section_bookmarks: set[str]) -> None:
                 continue
             ctx_parts.append(t.text or "")
         pc = ParagraphChange(
+            prev_context=prev_context,
+            prev_is_heading=prev_is_heading,
             index=idx,
             anchor=anchor,
             kind=kind,
@@ -279,6 +285,9 @@ def _read_paragraphs(doc, draft: Draft, section_bookmarks: set[str]) -> None:
         # cellIns / cellDel / cellMerge / tblPrChange 等结构类修订才标待人工（见 UNPARSEABLE）。
         pc.in_table = in_table
         draft.paragraphs.append(pc)
+        if pc.context.strip():
+            prev_context = pc.context
+        prev_is_heading = bool(own_sections)
         if has_fmt and kind == "format":
             draft.warnings.append(f"段落 {idx}：纯格式修订（可见，默认不采纳）")
     if open_comments:
