@@ -5,6 +5,45 @@
 
 ---
 
+## 2026-12-20 20:40 — 阶段 3 开工：`docxmgr lint` 落地（127 测试）；子代理第三轮抓到 4 个 lint 缺陷（已修）
+
+**提交**：`3ab79b2`（规则登记补齐 + 第二轮 CLI 缺陷）→ `d614db5`（word 标记真实渲染测试 + build 修复）→ `e73fab9`（lint）。**127 测试全绿（普通 119 + lint 8），ruff 干净。**
+
+**`docxmgr lint`（`src/docxmgr/lint.py` + `commands/lint.py`）**
+
+- 架构：规则族 `check_*(ctx)` 向 collector 加诊断；生效级别来自项目决议（`project.rules`），off/planned 不跑；复用解析/编号阶段诊断不重复检查。
+- 覆盖 36 条规则：词法转发（MD/*、MATH/TAG）、文件事实（BOM/CRLF）、标题（空/手写编号/深度/跳跃/ID 前缀，附录 H1 接受 `app:`）、行内（直引号/中英空格/半角标点/连续空格/手写显示号/占位）、图（无题注/双重题注/图组无总题/ID/宽度）、表（列数/无表头/表内放图/题注脱离）、公式（空/环境回退）、原始块、未登记文件。
+- **fixture 验证**：28 个 invalid 全部命中目标规则且无误触发；valid 0 error；两 examples 0 error。
+- `--fix`（H8）：只做确定性修订，**保护区** = 围栏代码块 / `$$` 块 / 行内 `$…$` / 链接与图片路径 / 行内代码 / 单行与多行注释；`--dry-run` 先给 unified diff 且不写文件；`--format json` 下不混入 diff。`--strict`、`--part`（可重复）。
+
+**lint 实跑抓到的真问题（证明工具有用）**
+
+| 发现 | 性质 | 处理 |
+|---|---|---|
+| 示例 A 自己的 8 处问题 | 2 条是 lint 误报（`app:` 前缀、单位后空格），其余是 `大纲 4.1` 这类可接受写法 | 修 lint：附录 H1 接受 `app:`；SPACE-ZH-EN 掩掉"数字 单位"、"单位 中文"、子图标号"图 a" |
+| valid fixture 第 24 行 | 列数检查把被剥出的表题行当数据行 | 跳过末行以 `:` 开头的行 |
+| `表格 + 空行 + : 题注` 被附着 | 解析器 `_caption_rule` 没检查题注行是否紧贴表格 | 加 `startLine == prev.map[1]` 守卫 → CAPTION-DETACHED 可报 |
+| 列数永远相等 | markdown-it 静默截断/补齐单元格 | `Table.raw_rows` 保存源行，lint 数管道数 |
+
+**子代理 s2-cli-docs 第三轮实测抓到的 4 个缺陷（已修 +4 回归测试）**
+
+| 缺陷 | 根因 | 修法 |
+|---|---|---|
+| `build --strict` 崩溃退出 5 | `Collector` 无 `has_warn` | 加属性 |
+| `--pdf` 无后端仍退出 0 | 要求的产物未交付 | 退出 1，DOCX 仍写出 |
+| `--fix` 改单行注释/行内公式；json 下混 diff | 保护区不全；`_apply_fixes` 不看 `ns.format` | 保护区补全；非 text 不打 diff |
+| `--part` 对跨部件引用假报 UNRESOLVED | 编号只拿选中部件 | `run_lint(only_ids=)`：编号永远全量，其余检查按选中 |
+| extends 继承的规则 `origin` 指向子文件无关行 | `find_line` 找不到表头时回退到开头 | `Profile.parent` + `_rule_line`：继承条目报父 profile 的 file:line |
+| 清单 `[profile]` 无 name 无 path 时 assert 崩 | `load_profile` 的 `assert` | 改 CFG/PROFILE-NOT-FOUND 退出 3 |
+
+**规则登记**：再补 6 条 STRUCT；24 条 planned → active（共 73 条 active）；`MD/UNSUPPORTED-REF-IMAGE`/`REF-DEF` 词法规则（脚注定义 `[^1]:` 用负向前瞻排除）。`test_rule_registry_integrity` 持续守门。
+
+**流程教训**：中途工作区半写（SyntaxError）让子代理跑红。之后每轮编辑后先 `docxmgr --version` + `pytest -q` 再继续，并明确发"稳定"信号。
+
+**下一步**：收 s2-cli-docs 定稿；`verify`（DOCX 级检查 + ADR 007 `DOCX/FORMAT-DRIFT`）；阶段 2 收口报告与 tag。
+
+---
+
 ## 2026-12-20 20:20 — 阶段 2 渲染器跑通（两 examples 经 Word 真实渲染）；ADR 007；规则登记补齐 36 条；修第二轮 5 个 CLI 缺陷
 
 **提交**：`b2643ac`（公式链/OOXML 直写/后端）→ `d4a3225`（渲染器，示例 A 11 页 0 error）→ 本节末尾的提交。**105 测试全绿，ruff 干净。**

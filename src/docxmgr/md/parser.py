@@ -78,7 +78,8 @@ LEX: list[tuple[str, re.Pattern[str]]] = [
     ("MD/UNSUPPORTED-ENTITY", re.compile(r"&[a-zA-Z]+;|&#\d+;")),
     ("MD/UNSUPPORTED-HARD-BREAK", re.compile(r"[ ]{2,}$|\\$")),
     ("MD/UNKNOWN-EXTENSION", re.compile(r"^\s*(:::|%%|\{[^}]*\}\s*$)")),
-    ("MATH/TAG-NOT-ALLOWED", re.compile(r"\\tag\{")),
+    # MATH/TAG-NOT-ALLOWED 不在通用扫描里：\tag 只在 $$ 块内才算"手写公式编号"（_lex_scan 的 tag_hit），
+    # 行内 $…$ 里是非法 LaTeX、代码块里是文本；这样 lint 报的位置与 --fix 能修的位置完全一致（H8）
     ("TEXT/TRAILING-SPACE", re.compile(r"[ \t]+$")),
     ("MD/TAB", re.compile(r"\t")),
 ]

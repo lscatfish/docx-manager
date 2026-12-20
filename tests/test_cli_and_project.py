@@ -406,3 +406,21 @@ def test_lint_part_does_not_false_report_cross_part_xref(tmp_path: Path):
         "# 概述 {#sec:a}\n\n见[@app:x]。\n", encoding="utf-8"
     )
     assert _run(["-C", str(tmp_path), "lint", "--part", "ch-overview"]) == 0
+
+
+def test_lint_fix_strips_tag_in_display_math_only(tmp_path: Path):
+    """子代理实测：\tag 曾一处都删不掉（$$ 行在 FIXES 之前就被跳过，FIXES 里那条是死代码）。"""
+    init_project(tmp_path, title="报告")
+    f = tmp_path / "body" / "01_overview.md"
+    f.write_text(
+        "# 概述 {#sec:a}\n\n$$ y = ax^2 \\tag{1} $$ {#eq:a}\n\n$$\ny = x \\tag{2}\n$$ {#eq:b}\n\n行内 $a \\tag{3} b$。\n\n```\n$$ \\tag{9} $$\n```\n",
+        encoding="utf-8",
+    )
+    assert _run(["-C", str(tmp_path), "lint"]) == 1, "应报 MATH/TAG-NOT-ALLOWED"
+    assert _run(["-C", str(tmp_path), "lint", "--fix"]) == 0
+    after = f.read_text(encoding="utf-8")
+    assert "\\tag{1}" not in after and "\\tag{2}" not in after
+    assert "\\tag{3}" in after, "行内公式不动"
+    assert "\\tag{9}" in after, "代码块不动"
+    assert "{#eq:a}" in after and "{#eq:b}" in after, "ID 属性保留"
+    assert _run(["-C", str(tmp_path), "lint"]) == 0, "修完应干净"

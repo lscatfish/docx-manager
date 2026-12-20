@@ -72,7 +72,11 @@ FIXES: list[tuple[str, re.Pattern[str], str]] = [
         re.compile(r"^(#{1,6}\s+)(?:第?\d+(?:\.\d+)*[章、．.\s]+)"),
         r"\1",
     ),
-    ("MATH/TAG-NOT-ALLOWED", re.compile(r"\\tag\{[^}]*\}"), ""),
+    (
+        "MATH/TAG-NOT-ALLOWED",
+        re.compile(r"\\tag\{[^}]*\}"),
+        "",
+    ),  # 仅在 $$ 块内应用（见 _strip_tag）；此处保留供 active 集合判定
     ("TEXT/QUOTE-STRAIGHT", re.compile(r'"([^"\n]{1,80})"'), "“\\1”"),
     ("MD/UNSUPPORTED-ENTITY", re.compile(r"&amp;"), "&"),
     ("TEXT/PUNCT-FULLWIDTH", re.compile(r"([\u4e00-\u9fff]),(?=[\s\u4e00-\u9fff]|$)"), "\\1，"),
@@ -132,6 +136,7 @@ def _fix_text(text: str, project, path: Path) -> str:
     fence = ""
     in_math = False
     in_comment = False
+    strip_tag = "MATH/TAG-NOT-ALLOWED" in active
     for ln in lines:
         s = ln.rstrip("\r")
         st = s.strip()
@@ -154,14 +159,20 @@ def _fix_text(text: str, project, path: Path) -> str:
             out.append(s)
             continue
         if in_math:
+            # 公式块内只做一件事：删 \tag{…}（确定性：编号由工具生成）
             if "$$" in st:
                 in_math = False
-            out.append(s)
+                out.append(_strip_tag(s) if strip_tag else s)
+            else:
+                out.append(_strip_tag(s) if strip_tag else s)
             continue
         if st.startswith("$$"):
             if st.count("$$") < 2:
                 in_math = True
-            out.append(s)
+                out.append(_strip_tag(s) if strip_tag else s)
+            else:
+                # 单行 $$ … $$：只删 \tag，其余不动
+                out.append(_strip_tag(s) if strip_tag else s)
             continue
         # 保护区：链接/图片路径与 URL 原样
         protected: list[str] = []
@@ -192,3 +203,16 @@ def _is_fixable(rule_id: str) -> bool:
         return get(rule_id).fixable
     except KeyError:
         return False
+
+
+_TAG = re.compile(r"\\tag\{[^}]*\}")
+
+
+def _strip_tag(line: str) -> str:
+    """公式块内删 ``\\tag{…}``（可带前后空白，保留一个空格避免粘连）。"""
+    new = _TAG.sub("", line)
+    return (
+        re.sub(r"[ \t]{2,}", " ", new).replace("$$ ", "$$ ").replace(" $$", " $$")
+        if new != line
+        else line
+    )
