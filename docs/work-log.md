@@ -5,6 +5,44 @@
 
 ---
 
+## 2026-12-20 19:55 — 阶段 1 文档/样例/fixture 完成；阶段 2 解析器 + 编号引擎落地；修 6 个 CLI 缺陷
+
+**提交**：`6a47f0b`（文档/样例/fixture）→ `fd32e73`/`a0…`（LF 统一 + .gitattributes，CRLF fixture 标 `-text`）→ `5ce1b46`（解析器）→ `bf72d12`（编号引擎）→ `845122a`（6 个 CLI 缺陷）。**97 测试全绿，ruff 干净。**
+
+**阶段 1 收尾交付**
+
+- 文档：`docs/markdown-spec.md`（13 节，唯一权威定义，含错误示例速查）、`docs/authoring-guide.md`（一页）、`docs/error-codes.md`（退出码表 + `rules export` 生成的 138 条目录）、`docs/assets-and-lfs.md`（LFS 从零建立的方案 + assets.toml 字段）、`README.md`、`docs/stage-1/README.md`。
+- 样例：`examples/acceptance-report`（zh，9 部件：封面/摘要/目录/3 章/参考文献/2 附录，含图组、子式、代码块、引用块、4 条文献）与 `examples/sensor-calibration`（en，4 部件：目录/2 章/1 附录——**证明角色可缺省**）。两者加载均 0 error。
+- fixture：`tests/fixtures/md/valid/full-syntax.md`、`invalid/` 28 个（文件名 = 期望规则）、`legacy/legacy-chapter.md`（合成旧拼法）；`test_fixtures_meta.py` 自检（规则 ID 已登记、UTF-8 无 BOM、无私有引用、覆盖每种语法）。
+- JSON Schema `$id` 去掉了个人 GitHub 路径（核心零项目知识检查曾命中 1 处）。
+
+**阶段 2 已落地**
+
+- `src/docxmgr/md/model.py`：中立文档模型（dataclass；`Src` 带文件/行；`Document.blocks/lex/newline/bom`）。是解析/渲染/检查的共同契约。
+- `src/docxmgr/md/parser.py`：markdown-it-py，关闭 lheading/hr/code，开 html 仅为拒绝；dollarmath 行内公式；自定义块规则 `dm_math_block`（`$$…$$ {#eq:id sub}`）、`dm_pagebreak`。后处理：标题 `{#id}`、图片尾随属性块、**图组按行拆**（惰性段落续行会把 `: 总题` 并入图片段落；CommonMark 表格规则会把表后 `: 题注` 吞成正文行——都从被吞处剥出）。词法扫描正确跳过围栏/注释，公式块内仍抓 `\tag`。**35 项测试。**
+- `src/docxmgr/md/numbering.py`：按 profile `[numbering]`/`[heading]`/`roles.<role>` 生成章/节/图/表/式显示号；附录 `{label}` 独立编号域（图/表/式计数重置）；子式 a/b/c；图组子图标号；ID→Target；`XREF/UNRESOLVED`/`XREF/UNKNOWN-KIND`/`STRUCT/DUP-ID`。**10 项测试。** 架构决定：解析器对任何 `kind:name` 都发射 XRef，kind 合法性由 profile `[xref]` 判定（不硬编码）。
+
+**子代理 s1-ci-docs 实测发现的 6 个缺陷（全部修复，+9 回归测试）**
+
+| # | 缺陷 | 根因 | 修法 |
+|---|---|---|---|
+| ① | `w:sz="21.0"` 写进 .docx | `size_pt*2` 未取整（10.5 磅）；Word 对非整数 ST_HpsMeasure 行为未定义，`template show` 崩溃 | `_half_pt()`；所有 OOXML 度量属性整数化；重新生成两 examples 并同步 sha256 |
+| ② | `profile show` 项目模式失效 | `needs_project=False` 时 cli 不解析 -C | `needs_project="auto"`：找到项目注入 project_dir，否则交处理器 |
+| ③ | `template check` 只给一个参数退出 2 | 同上 | 同上 |
+| ④ | `rules explain` 吞 CFG 错误退出 0 | 只看规则解析结果 | 带出诊断、退出 3；JSON 加 `config_diagnostics` |
+| ⑤ | `init --force` 覆盖用户正文 | 所有文件一视同仁 | 只有 document.toml/assets/references/.git*/templates 属 init |
+| ⑥ | 纯中文标题 id="report" | slug 正则剔光 | `report-YYYYMMDD` |
+
+① 之前没被 Word 渲染核对抓到，因为核对只看了 12 磅正文样式——**教训**：样式核对必须覆盖每个字号；已加 `test_ooxml_numeric_attributes_are_integers` 对 8 个度量属性逐一断言整数。
+
+**子代理决定（已采纳）**：GitHub Actions 用 node24 版（`setup-uv@v10.4.2`/`upload-artifact@v7`/`checkout@v7`——v6/v4 是 node20，2026-09-23 起 runner 已移除）；`word-render` 作业把 pytest 退出码 5（0 用例）当通过，其余照常红；Windows runner 无桌面 Word 写进注释。
+
+**进行中**：`docs/cli.md` 由 s1-ci-docs 按最终代码定稿。
+
+**下一步**：阶段 2 渲染器（中立模型 → DOCX：标题/段落/图/表/公式/列表/引用/代码/交叉引用 REF 域）→ `docxmgr build` 最小闭环 → 两 examples 出 DOCX → Word 渲染核对。
+
+---
+
 ## 2026-12-20 19:40 — 阶段 1 代码骨架：配置层、规则注册表、模板生成、CLI、36 测试全绿
 
 **新增模块（`src/docxmgr/`）**
