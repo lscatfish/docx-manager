@@ -71,6 +71,15 @@ from .math import MathConverter
 SIZE_RE = re.compile(r"^\s*(\d+(?:\.\d+)?)\s*(mm|cm|px|%)?\s*$")
 
 
+def bookmark_name(node_id: str) -> str:
+    """稳定 ID → 合法书签名 ``_Ref_<字母数字下划线>``（≤40 字符）。
+
+    渲染层与 review export **共用这一份**：来稿回收靶书签定位段落，两边算出的名字必须一样。
+    以前 review 自己写了个只换 ':' 的版本，`eq:pass-rate` 就对不上了。
+    """
+    return "_Ref_" + re.sub(r"[^A-Za-z0-9_]", "_", node_id)[:36]
+
+
 @dataclass
 class RenderContext:
     doc: object  # python-docx Document
@@ -113,8 +122,7 @@ class RenderContext:
         """ID → 合法书签名（字母数字下划线，≤40 字符）；同一 ID 稳定。"""
         if node_id in self.bookmark_of:
             return self.bookmark_of[node_id]
-        raw = re.sub(r"[^A-Za-z0-9_]", "_", node_id)[:36]
-        name = f"_Ref_{raw}"
+        name = bookmark_name(node_id)
         self.bookmark_of[node_id] = name
         return name
 

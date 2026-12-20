@@ -40,6 +40,9 @@ class BuildResult:
     unresolved: list[str] = field(default_factory=list)
     unverified: list[str] = field(default_factory=list)
     timings: dict[str, float] = field(default_factory=new_timings)  # 五段耗时（ms），见 timing.py
+    # 结构锚点：稳定 ID → docx 里的书签名（_Ref_<id>）。review export 用它生成审阅稿的锚点映射，
+    # 来稿回收靠书签定位段落——不能靠媒体哈希或目录结构（WPS 往返会改写它们）。
+    anchors: dict[str, str] = field(default_factory=dict)
 
 
 def load_template_docx(path: Path) -> docx.document.Document:
@@ -232,6 +235,7 @@ def build_project(
     # write 段到"PDF 渲染完"为止。build.json 要记这个数，所以必须先结算再写记录——
     # 以前顺序反了（记录写在 try 体内、计时在它之后），JSON 里的 write 永远是 0.0。
     result.timings["write"] = (time.perf_counter() - _t_write) * 1000.0
+    result.anchors = dict(ctx.bookmark_of)
     if result.pdf_path:
         _write_build_record(out_docx, Path(pdf), result)
     return result
