@@ -5,6 +5,28 @@
 
 ---
 
+## 2026-12-20 18:10 — 用户指示：子代理并发降到 3；依赖可行性验证完成
+
+**用户指示（已派出的 6 个不动）**：之后子代理并发上限 3 → 写入 AGENTS.md H13。
+
+**s0-deps 亲自验证（脚本在 `.scratch/s0-deps/`，结论可复现）**
+
+| 验证项 | 结果 |
+|---|---|
+| 公式链 latex2mathml 3.81 → Office `MML2OMML.XSL`（`C:\Program Files\Microsoft Office\root\Office16\`，194KB）→ OMML | lxml 6.2.1 / Py3.14 下可用。`\frac \sum \sqrt matrix cases \left[ \right] \le \circ \mathbf` 正常；**`aligned` 直接失败**（latex2mathml 吐出未转义 `&`），**`\widehat` 有残留**（得到 `limUpp`）→ 旧工具的预处理表（aligned→matrix、widehat→hat）确有必要，归入"核心 LaTeX 归一化（环境回退）"；`\tag{}` 会被当成上标正文 → 必须在解析层剥离并当公式编号。 |
+| pandoc 3.9 兜底 | `pandoc -f markdown+tex_math_dollars -t docx` 产出 `m:oMathPara/m:oMath`，可作无 Office 环境的跨平台后端（外部可选依赖，不打包）。 |
+| markdown-it-py 4.4 + mdit-py-plugins 0.8 | `front_matter`（仅 YAML）、`dollarmath`（支持 `allow_labels` 即 `$$…$$ (label)`）、`attrs`（**只能跟在 image/code_inline/link_close/span_close 后，不支持标题文本后的 `{#id}`**）、`attrs_block`（块属性行在块**上方**）、`footnote`、`anchors`、`container`、`colon_fence`、`myst_*` 等。→ 标题 ID 要么自己写后处理（解析标题末尾 `{#id}`），要么用块属性行。`$$ … $$ {#eq:x}` 不被 dollarmath 识别 → 需自定义块规则或用 `(label)` 形式。表格题注 `: 文本` 是普通段落 → 需自定义"表后题注"规则。 |
+| Word COM（pywin32 312，cp314 wheel 有） | 打开/更新域/重分页/`ComputeStatistics(2)` 得页数/SaveAs/ExportAsFixedFormat(17) 全通，单次往返 3.4 s。 |
+| LibreOffice headless | `soffice --headless --norestore --convert-to pdf` 可用，2.3 s；仅作"标注后端"，不替代 Word 验收。 |
+| pdfplumber 0.11.11 | `page.chars[].fontname` 可取字体名（子集前缀 `BCDEEE+`），可做空白页/字体/越界检查。 |
+| PyPI 可用性 | `resvg-py 0.5.0` 有 `cp310-abi3-win_amd64` wheel（SVG→PNG 候选，Rust resvg）；`cairosvg`/`svglib` 无 Windows wheel（弃）；`mathml2omml 0.0.2` 太不成熟（弃）；`pymupdf 2.3` abi3 可用但 AGPL（不引入）。 |
+
+**观察**：python-docx 默认模板未设 eastAsia 字体，Word 导出 PDF 时中文回退到 MS Mincho/Microsoft YaHei —— 印证"必须由排版基准模板 + 显式 eastAsia 字体控制"。
+
+**下一步**：等 6 份 survey 回收 → 抽查 → 写阶段 0 汇总。
+
+---
+
 ## 2026-12-20 17:55 — 会话启动、环境就绪、阶段 0 开工
 
 **做了什么**
