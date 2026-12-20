@@ -5,6 +5,57 @@
 
 ---
 
+## 2026-12-20 22:10 — 阶段 3 收尾：历史回归金样、--fix 对齐、机械性 TEXT 规则；阶段 2 收口打 tag
+
+**提交**：`791e138`（fix 对齐 + 退出码分层）→ `284a476`（NO-BACKEND 位置、error-codes 重生成）→ `305f272`（历史回归）→ `cd13548`（**tag `stage-2`**）→ `c36a083`（TEXT 规则）。**157 测试全绿（普通）+ 4 word 标记，ruff 干净。规则 155 条：105 active / 50 planned，active 且 fixable 15 条。**
+
+### 阶段 2 收口（`docs/stage-2/README.md`，tag `stage-2`）
+
+任务书四条过关标准逐条对应证据：两样例经 Word 真实渲染 11/4 页；三级 verify 0 error；en profile 同一 CLI 只换 `document.toml`。报告里每个数字都用命令复核过（13 OMML、14 REF 域、4 表、1 svgBlip）。阶段 2 期间实测抓到并修的 11 个缺陷全部列在报告 §4，其中 3 个是 **verify 首跑**在"已通过渲染核对"的产物上抓出来的。
+
+### 阶段 3 剩余三块
+
+| 块 | 产出 | 关键决定 |
+|---|---|---|
+| 历史回归金样（任务书 §6 第 4 条） | `tests/test_historical_regressions.py` 8 条，对应 `survey-verify.md` §5.2 的 #6/#7/#9/#10 + 编号稳定性 | 断言 **DOCX 结构**（OOXML），不是 PDF 像素；每条注明旧实现犯过什么 |
+| `--fix` 与 fixable 标记对齐 | 补 3 条（BOM / TAB / SPACE-ZH-EN）；`MD/LEGACY-EMBED` 改不可自动修；元测试守门 | 标 fixable 就必须有实现——否则 `rules list` 对用户撒谎 |
+| 机械性 TEXT 规则 | 8 条，来源是阶段 0 E15 旧实现 `clean_spaces()` | 只报告；`--fix` 只做确定性子集 |
+
+### 写回归测试时纠正的两个"想当然"
+
+- **表题/图题间距在样式上，不在段落上**（ADR 004）。我最初让测试查段落级 `w:spacing`——那是在逼渲染器写直接格式。改为查样式。
+- **清单 `path_base=file` 时图片路径相对 `.md` 所在目录**，不是相对项目根。
+
+### 退出码与崩溃修复
+
+- `lint`：配置类 error（`CFG/*`、`ENV/*`）→ **3**（与 build 一致：配置没弄对，检查结果不可信）；内容类 → 1。`--fix` 真修后**重新 lint** 报告剩余项（用户要的是"修完还剩什么"），有剩余 → 1（曾恒退出 0）。
+- `assets.toml` 写成 `[assets]` 而非 `[[assets]]`：`AttributeError` → 退出 5；`references.toml` 条目缺 `key`/`type`：`KeyError` → 退出 5。schema 已报错即停止解析，现在退出 3。
+- `MATH/NO-BACKEND`：行内公式从 `<no location>` 变为 `body/01_overview.md:22`；环境级那条标 `part=<environment>`。做法是 `RenderContext.current_src`，`_render_one` 进每个块时记录。
+
+### 一次方向性错误（已回退，值得留档）
+
+加 SPACE-UNIT 时我把 `℃` 硬编码进了"不留空格"组，于是把示例 A 的 `25 ℃` 当违规改成了 `25℃`。**事实来源是 profile 与阶段 0 的旧实现规则 11**（`survey-build.md:188`："删除数字与 `%`、`°` 之间空格；数字与 `℃` 之间强制保留一个空格"）：zh profile `no_space_after_number = ["%", "°", "′", "″", "‰"]` 不含 ℃，`space_after_number = ["℃", "°C"]`。所以 **`25 ℃`、`25 °C` 留空格；`45%`、`10°` 不留**。示例 A 的两处已 `git checkout` 回退；示例 B 的两处 `0.5 % → 0.5%` 是真违规，保留。教训：规则的方向要回到登记来源核对，不能凭直觉——这正是 ADR 006 / rule-registry 存在的理由。
+
+### 子代理 s3-verify-docs 实测抓到的 4 个缺陷（全部是"lint 报的位置 ≠ --fix 改的位置"，违反 H8）
+
+| 缺陷 | 根因 | 修法 |
+|---|---|---|
+| `--fix` 把 `{#fig:id width=600px}` 改成 `600 px` | 属性块不在保护区；解析器读成无单位的 600 → 默认 **mm**，图撑到两页宽；且 lint 没报它 | `{…}` 整块进保护区 |
+| `RANGE-TILDE` 漏报但 `--fix` 照改；`LONG_NUMBER` 紧贴汉字漏报 | **Python 的 `\w` 匹配汉字**，`(?<![\w-])` 把"范围120-130""共12345个"拒掉 | 后顾改为只排 ASCII 字母数字 |
+| `HARD-WRAP` 同一段报两条 | 段落级判定按文本节点调用，硬折行段落天然有 ≥2 个文本节点 | 移到 `_para_level_text`，每段一次 |
+| `NUMBER_UNIT` 对多位数零匹配 | `\d` 只配最后一位，前一位必是数字，后顾断言永远失败 | 整体匹配 `\d+(?:\.\d+)?`；型号 `FC-3K` 用"字母-连字符"后顾排除，负数 `-25 ℃` 不受影响 |
+
+### 一次自伤（已修，留档提醒自己）
+
+我用字符串偏移量做手术替换正则定义，边界算错，把 `CAPTION_NUM_GAP` / `LONG_NUMBER` / `HARD_WRAP` 三个定义粘坏（`LONG_NUMBER` 成了注释的一部分，另两个丢失），CLI 整个起不来（`NameError`，退出 5）。子代理实跑撞上。**教训：改代码用 `edit` 工具按确切文本替换，不要用偏移量切片；每次改动后至少跑 `docxmgr --version`。**
+
+### 进行中 / 下一步
+
+- `s3-verify-docs`（子代理，因限额中断过一次已续上）：写 cli.md verify 一节 + 同步规则数 + README。
+- 之后：`docs/stage-3/README.md`、tag `stage-3`；再进阶段 4（资源清单与 LFS）。
+
+---
+
 ## 2026-12-20 21:05 — 阶段 3：`docxmgr verify` 三级验收落地；verify 在"已核对"产物上抓出 4 个渲染器真缺陷
 
 **提交**：`40c2f62`（\tag 修复）→ `a0d66e5`（verify + 4 个渲染器修复 + 文档定稿）。**137 测试全绿（普通）+ 4 word 标记，ruff 干净。两样例三级 verify 均 0 error。**
