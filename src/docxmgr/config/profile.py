@@ -260,7 +260,17 @@ def load_profile(
         p = Profile(path=None, name=name, data=data, raw=text)
         _validate(p, text, f"<builtin:{name}.toml>", collector)
     else:
-        assert path is not None
+        if path is None:
+            # 清单已报 CFG/SCHEMA（name/path 二选一）；这里不能 assert 崩成内部错误
+            collector.add(
+                Diagnostic(
+                    "CFG/PROFILE-NOT-FOUND",
+                    get("CFG/PROFILE-NOT-FOUND").default,
+                    "清单 [profile] 既没有 name 也没有 path",
+                    expected="[profile].name（内置）或 [profile].path（文件）二选一",
+                )
+            )
+            return None
         path = path.resolve()
         data = load_toml(path, collector, what="profile ")
         if data is None:

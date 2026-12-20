@@ -241,3 +241,74 @@ def test_rules_explain_origin_has_file_and_line(tmp_path: Path, capsys):
     assert _run(["-C", str(tmp_path), "rules", "explain", "TEXT/QUOTE-STRAIGHT"]) == 0
     out = capsys.readouterr().out
     assert "profile:<builtin:en-technical-report.toml>:" in out
+
+
+# ---------- build 命令（阶段 2）----------
+
+
+def test_build_writes_docx_and_exits_zero(tmp_path: Path, capsys):
+    init_project(tmp_path, title="报告")
+    out = tmp_path / "b" / "x.docx"
+    assert _run(["--quiet", "-C", str(tmp_path), "build", "-o", str(out)]) == 0
+    assert out.is_file()
+
+
+def test_build_strict_does_not_crash(tmp_path: Path):
+    """子代理实测：--strict 曾 AttributeError（Collector 无 has_warn）退出 5。"""
+    init_project(tmp_path, title="报告")
+    out = tmp_path / "x.docx"
+    assert _run(["--quiet", "-C", str(tmp_path), "build", "--strict", "-o", str(out)]) == 0
+
+
+def test_build_strict_fails_on_warn(tmp_path: Path, monkeypatch):
+    init_project(tmp_path, title="报告")
+    out = tmp_path / "x.docx"
+    assert _run(["--quiet", "-C", str(tmp_path), "build", "-o", str(out)]) == 0
+    # 注入一个 warn 级诊断（资产规则在阶段 3/4 才接入 build；这里只验证 --strict 语义）
+    import docxmgr.render.blocks as rb
+    from docxmgr.diagnostics import Diagnostic, Severity
+
+    orig = rb._render_one
+
+    def _warned(ctx, b, container):
+        if type(b).__name__ == "Heading" and not ctx.collector.has_warn:
+            ctx.collector.add(Diagnostic("DOCX/FORMAT-DRIFT", Severity.WARN, "模拟 warn"))
+        return orig(ctx, b, container)
+
+    monkeypatch.setattr(rb, "_render_one", _warned)
+    assert _run(["--quiet", "-C", str(tmp_path), "build", "--strict", "-o", str(out)]) == 1
+
+
+def test_build_with_config_error_returns_3_without_writing(tmp_path: Path):
+    init_project(tmp_path, title="报告")
+    (tmp_path / "document.toml").write_text("schema_version = 1\n[project]\n", encoding="utf-8")
+    out = tmp_path / "x.docx"
+    assert _run(["--quiet", "-C", str(tmp_path), "build", "-o", str(out)]) == 3
+    assert not out.exists(), "配置有 error 时不写半成品"
+
+
+def test_build_pdf_without_backend_returns_1(tmp_path: Path, monkeypatch):
+    """要求了 --pdf 却没出 PDF：按 ADR 006 退出 1，不能退出 0。"""
+    import docxmgr.render.document as rd
+
+    init_project(tmp_path, title="报告")
+
+    def _fail(*_a, **_k):
+        from docxmgr.render.backend import RenderBackendError
+
+        raise RenderBackendError("模拟：无渲染后端")
+
+    monkeypatch.setattr(rd, "docx_to_pdf", _fail)
+    out = tmp_path / "x.docx"
+    assert _run(["--quiet", "-C", str(tmp_path), "build", "--pdf", "-o", str(out)]) == 1
+    assert out.is_file(), "DOCX 仍应写出；只是 PDF 未交付"
+
+
+def test_build_json_output_has_output_and_pages(tmp_path: Path, capsys):
+    import json
+
+    init_project(tmp_path, title="报告")
+    out = tmp_path / "x.docx"
+    assert _run(["--format", "json", "-C", str(tmp_path), "build", "-o", str(out)]) == 0
+    data = json.loads(capsys.readouterr().out)
+    assert data["output"].endswith(".docx") and data["pdf"] is None

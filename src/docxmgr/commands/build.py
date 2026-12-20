@@ -71,10 +71,15 @@ def run(ns: argparse.Namespace) -> int:
             "unverified": result.unverified,
         },
     )
-    failed = c.has_error or (ns.strict and c.has_warn)
+    # 用户明确要了 PDF 却没出（无渲染后端）：要求的产物未交付，按 ADR 006 退出 1 而非 0
+    pdf_missing = ns.pdf and result.pdf_path is None
+    failed = c.has_error or (ns.strict and c.has_warn) or pdf_missing
     if ns.format == "text":
         if failed:
-            print("构建完成，但有诊断未通过。", file=sys.stderr)
+            reason = "有诊断未通过" if (c.has_error or (ns.strict and c.has_warn)) else ""
+            if pdf_missing:
+                reason = (reason + "；" if reason else "") + "要求了 --pdf 但 PDF 未生成"
+            print(f"构建完成，但{reason}。", file=sys.stderr)
         else:
             note(
                 ns,

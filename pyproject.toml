@@ -85,7 +85,7 @@ ignore = [
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = "-q -ra --strict-markers"
+addopts = "-q -ra --strict-markers -m 'not word'"
 pythonpath = ["."]
 markers = [
   "word: 需要 Windows 桌面版 Word（COM）；不在普通 CI 运行",

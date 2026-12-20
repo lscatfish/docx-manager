@@ -96,6 +96,10 @@ class Collector:
     def has_error(self) -> bool:
         return any(d.severity == Severity.ERROR for d in self.items)
 
+    @property
+    def has_warn(self) -> bool:
+        return any(d.severity == Severity.WARN for d in self.items)
+
     def count(self, severity: Severity) -> int:
         return sum(1 for d in self.items if d.severity == severity)
 
