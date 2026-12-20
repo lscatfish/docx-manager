@@ -261,7 +261,7 @@ docxmgr rules export [--format {json,markdown}] [-o OUTPUT]
 ```
 
 每条规则有两种状态：**active** 是已有检查实现、会触发；**planned** 是已登记、将在对应阶段实现，
-现在不会触发。`docx-manager 0.1.0` 共 156 条，其中 113 条 active（`rules list` 默认只列这些，加
+现在不会触发。`docx-manager 0.1.0` 共 157 条，其中 114 条 active（`rules list` 默认只列这些，加
 `--all` 才列全）：配置层 16 条 `CFG/`，加上 `lint`、`build`、`verify` 在解析、编号、文字检查、
 渲染、资产对账与产物 / 版面检查上实际触发的 97 条；其余 43 条 planned。每条规则当前的状态以
 `rules list` 与 [error-codes.md](error-codes.md) 为准。
@@ -1688,13 +1688,23 @@ body/03_results.md:27 [error] ASSET/MISSING: 图片文件不存在：assets/not_
 `--format json` 时输出机器可读的清单：每个图片的 `path` / `asset_id` / `used_by`（文件与行号）/
 `state`（`ok` / `pointer` / `missing` / `unknown`）/ `media_type` / `pointer_size` / `license`，
 外加 `registered_unused`（登记了没人用）、`need_pull`（待补拉的路径）与 `pull_command`。
-`pull_command` 把所有 LFS 指针汇总成**一条**命令，只拉缺的，不拉全库：
+`need_pull` 收两类：LFS 指针，以及**缺失但项目 `.gitattributes` 声明它走 LFS** 的文件
+（后者的单条 `MISSING` 诊断也建议拉取，两边一致）。`pull_command` 把它们汇总成**一条**命令，
+只拉缺的，不拉全库：
 
 ```console
 > uv run docxmgr --format json -C <带指针图的项目> assets deps
 {
+  "schema_version": 1,
   "command": "assets",
+  "summary": {
+    "error": 0,
+    "warn": 0,
+    "info": 0
+  },
+  "diagnostics": [],
   "markdown_only": false,
+  "partial": false,
   "assets": [
     {
       "path": "assets/not_yet.png",
@@ -1709,6 +1719,20 @@ body/03_results.md:27 [error] ASSET/MISSING: 图片文件不存在：assets/not_
       "media_type": null,
       "pointer_size": null,
       "license": null
+    },
+    {
+      "path": "assets/sample.svg",
+      "asset_id": "fig-arch",
+      "used_by": [
+        {
+          "file": "body/01_overview.md",
+          "line": 5
+        }
+      ],
+      "state": "ok",
+      "media_type": "image/svg+xml",
+      "pointer_size": null,
+      "license": "proprietary"
     },
     {
       "path": "assets/step_response.png",
@@ -1735,23 +1759,26 @@ body/03_results.md:27 [error] ASSET/MISSING: 图片文件不存在：assets/not_
   ],
   "registered_unused": [],
   "need_pull": [
+    "assets/not_yet.png",
     "assets/step_response.png"
   ],
-  "pull_command": "git lfs pull --include=\"assets/step_response.png\""
+  "pull_command": "git lfs pull --include=\"assets/not_yet.png,assets/step_response.png\""
 }
 ```
+
 
 默认的文本格式只给结论：
 
 ```console
 > uv run docxmgr -C <带指针图的项目> assets deps
 图片依赖 3 个；清单里没人引用的 0 个
-需要补拉 1 个 LFS 对象（只拉这些，不拉全库）：
-  git lfs pull --include="assets/step_response.png"
-  git lfs pull --include="assets/step_response.png"
+需要补拉 2 个 LFS 对象（只拉这些，不拉全库）：
+  git lfs pull --include="assets/not_yet.png,assets/step_response.png"
 ```
 
-没有待补拉的 LFS 对象时最后一行换成"没有待补拉的 LFS 对象。"
+
+没有待补拉的 LFS 对象时最后一行换成"没有待补拉的 LFS 对象。"`--quiet` 不压掉这些结果行
+（它压的是提示）；`--format github` 只对诊断有意义，`list` / `deps` 在它下面退回文本。
 
 ### `--markdown-only`：仅看 Markdown
 
@@ -1760,14 +1787,74 @@ body/03_results.md:27 [error] ASSET/MISSING: 图片文件不存在：assets/not_
 ```console
 > uv run docxmgr --format json -C <带指针图的项目> assets deps --markdown-only
 {
+  "schema_version": 1,
+  "command": "assets",
+  "summary": {
+    "error": 0,
+    "warn": 0,
+    "info": 0
+  },
+  "diagnostics": [],
   "markdown_only": true,
+  "partial": false,
+  "assets": [
+    {
+      "path": "assets/not_yet.png",
+      "asset_id": null,
+      "used_by": [
+        {
+          "file": "body/03_results.md",
+          "line": 27
+        }
+      ],
+      "state": "unknown",
+      "media_type": null,
+      "pointer_size": null,
+      "license": null
+    },
+    {
+      "path": "assets/sample.svg",
+      "asset_id": "fig-arch",
+      "used_by": [
+        {
+          "file": "body/01_overview.md",
+          "line": 5
+        }
+      ],
+      "state": "unknown",
+      "media_type": null,
+      "pointer_size": null,
+      "license": "proprietary"
+    },
+    {
+      "path": "assets/step_response.png",
+      "asset_id": "fig-step",
+      "used_by": [
+        {
+          "file": "body/02_method.md",
+          "line": 42
+        },
+        {
+          "file": "body/02_method.md",
+          "line": 43
+        },
+        {
+          "file": "body/03_results.md",
+          "line": 19
+        }
+      ],
+      "state": "unknown",
+      "media_type": null,
+      "pointer_size": null,
+      "license": "proprietary"
+    }
+  ],
+  "registered_unused": [],
   "need_pull": [],
-  "pull_command": null,
-  "states": [
-    "unknown"
-  ]
+  "pull_command": null
 }
 ```
+
 
 此时 `assets list` 不加任何状态标签。`assets check --markdown-only` **不产生任何诊断**——它只收集
 引用，不做对账，所以连没登记的图也不报；只多打一行提醒：
@@ -1783,25 +1870,42 @@ body/03_results.md:27 [error] ASSET/MISSING: 图片文件不存在：assets/not_
 
 资产对账有两个入口：`lint`，以及 `build`（`build` 不跑 lint，所以渲染前自己对一遍）。
 `verify --build` 两个都跑，同一个项目对象只对账一次，同一张图不会报两条。渲染层遇到拿不到
-本体的图只静默跳过，**诊断统一由对账报**；它只报转换时才知道的 `ASSET/SVG-UNSAFE` /
-`SVG-EXTERNAL` / `CONVERTER-MISSING` / `CONVERT-FAILED`。
+本体的图只静默跳过，**诊断统一由对账报**；它只报转换时才知道的 `ASSET/CONVERTER-MISSING` /
+`CONVERT-FAILED`（`SVG-UNSAFE` / `SVG-EXTERNAL` 读字节即可判，已归对账层——`lint` 和
+`assets check` 对不安全的 SVG 不再假绿）。
 
-`build` 遇到指针图或缺失的图报 error、退出 1，但**其它图片与正文照常生成**。
-
-**已知缺陷（待修）：此时 `build/` 里的产物会被覆盖。** `build` 只在**配置阶段**拦截 error；
-渲染阶段攒下的资产 error 不阻止写盘，上一次的有效产物被一个缺图的版本替换。实测：先正常构建
-（61657 B，4 张图），把一张图换成 LFS 指针再 `build` → 退出 1，产物变成 53231 B、只剩 1 张图。
-需要保留上一次产物时先备份 `build/`。`--keep-going` 的帮助文字"默认有 error 不写出"目前只对
-配置错成立。
+`build` 遇到指针图或缺失的图报 error、退出 1，并且**不写出产物**（H9）：`build/` 里上一次的
+有效产物字节不变，stderr 说"未构建：有 error，产物未写出（上一次的产物保持不动）"。实测：先正常
+构建（61657 B，4 张图），把一张图换成 LFS 指针再 `build` → 退出 1，产物仍是 61657 B、4 张图。
+确实要一份缺图的版本时加 `--keep-going`（它会写出产物并标明 `unverified`）。
 
 ### `--part` 过滤
 
+只看指定的部件（可重复给多个）。按部件 ID 匹配；`cover` / `toc` 这类没有 ID 的部件按角色名匹配。
+部件 ID 见 `document.toml` 的 `[[parts]]`。两种给错的说法不一样：
+
 ```console
 > uv run docxmgr -C examples/acceptance-report assets list --part nope
-错误：--part 没有匹配到任何部件
+错误：--part 没有匹配到任何部件（部件 ID 见 document.toml 的 [[parts]]）
+> uv run docxmgr -C examples/acceptance-report assets list --part toc
+错误：--part toc 是没有 Markdown 源文件的部件，不是图片依赖的来源
 ```
 
-退出 3。部件 ID 见 `document.toml` 的 `[[parts]]`（或 `assets list` 输出里的文件名对应的部件）。
+都退出 3。`toc` 是**有**这个部件的——它只是没有 Markdown 源文件，不是图片依赖的来源。
+
+**只看部分部件时不判"没人用"。** 别的部件没看，"清单里谁没人用"这个问题回答不了；以前会把这个
+部件没引用、别的部件正在用的图报成 `ASSET/UNUSED`，用户可能据此把一张正在用的图从清单删掉。现在
+`--part` 下不判 UNUSED、`registered_unused` 为空，并明说一句：
+
+```console
+> uv run docxmgr -C examples/acceptance-report assets list --part ch-overview
+只看了所选部件：没判定哪些资产没人用（去掉 --part 看全项目）
+图片依赖（按部件；共 1 个文件，1 个部件引用）
+body/01_overview.md
+  :5    assets/sample.svg  asset fig-arch
+只看了所选部件：没判定哪些资产没人用（去掉 --part 看全项目）
+```
+
 ## 13. 占位命令
 
 以下命令目前只注册了名字，**尚不做事**：

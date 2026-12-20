@@ -42,7 +42,7 @@ uv run docxmgr assets deps        # 图片依赖清单；LFS 本体没拉下来�
 ## 开发
 
 ```bash
-uv run pytest -q          # 201 passed
+uv run pytest -q          # 228 passed
 uv run ruff check . && uv run ruff format --check .
 ```
 
