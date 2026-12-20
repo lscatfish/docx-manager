@@ -9,7 +9,7 @@ import argparse
 import sys
 from pathlib import Path
 
-from ..commands import note
+from ..commands import note, resolve_path
 from ..diagnostics import Collector, Diagnostic, Location, Severity, emit
 from ..exitcodes import CONFIG, DIAGNOSTICS, OK
 from ..lint import run_lint
@@ -92,8 +92,10 @@ def run(ns: argparse.Namespace) -> int:
     timings = new_timings()  # verify 段在这里累加；--build 时再并入 build 的四段
 
     # ---- 可选：先构建 ----
-    docx_path = ns.docx or (ns.project_dir / "build" / f"{project.manifest.project_id}.docx")
-    pdf_path = ns.pdf_file or docx_path.with_suffix(".pdf")
+    docx_path = resolve_path(ns, ns.docx) or (
+        ns.project_dir / "build" / f"{project.manifest.project_id}.docx"
+    )
+    pdf_path = resolve_path(ns, ns.pdf_file) or docx_path.with_suffix(".pdf")
     build_target = docx_path  # 构建失败时 docx_path 会变成 None，先把目标路径留住
     build_failed = False
     if ns.build:

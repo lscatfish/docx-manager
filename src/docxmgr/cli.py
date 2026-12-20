@@ -62,6 +62,8 @@ def main(argv: list[str] | None = None) -> int:
     if not ns.command:
         parser.print_help()
         return OK
+    # 相对路径的基准：给了 -C 就是它（哪怕那个目录里没有 document.toml），否则 cwd
+    ns.base_dir = (ns.project or Path.cwd()).resolve()
     try:
         mode = getattr(ns, "needs_project", False)
         if mode:

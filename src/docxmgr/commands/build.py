@@ -6,7 +6,7 @@ import argparse
 import sys
 from pathlib import Path
 
-from ..commands import note
+from ..commands import note, resolve_path
 from ..diagnostics import Collector, emit
 from ..exitcodes import CONFIG, DIAGNOSTICS, ENVIRONMENT, INTERNAL, OK, USAGE
 from ..project import load_project
@@ -48,7 +48,9 @@ def run(ns: argparse.Namespace) -> int:
         ) if ns.format == "text" else None
         return CONFIG
 
-    out = ns.output or (ns.project_dir / "build" / f"{project.manifest.project_id}.docx")
+    out = resolve_path(ns, ns.output) or (
+        ns.project_dir / "build" / f"{project.manifest.project_id}.docx"
+    )
     pdf = out.with_suffix(".pdf") if ns.pdf else None
     try:
         result: BuildResult = build_project(

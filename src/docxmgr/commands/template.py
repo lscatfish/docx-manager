@@ -7,7 +7,7 @@ import sys
 from pathlib import Path
 
 from .. import rules_builtin  # noqa: F401
-from ..commands import finish, note
+from ..commands import finish, note, resolve_path
 from ..diagnostics import Collector, Diagnostic, Location
 from ..exitcodes import OK, USAGE
 from ..rules import get
@@ -37,6 +37,8 @@ def register(sub: argparse._SubParsersAction) -> None:
 
 def build(ns: argparse.Namespace) -> int:
     c = Collector()
+    ns.spec = resolve_path(ns, ns.spec)
+    ns.output = resolve_path(ns, ns.output)
     spec = load_spec(ns.spec, c)
     if spec is None:
         return finish(c, ns, command="template build")
