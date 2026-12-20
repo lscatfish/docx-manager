@@ -5,6 +5,55 @@
 
 ---
 
+## 2026-12-21 00:35 — 阶段 4 代码全部完成；两条待改缺陷；两次"测量错误"的教训
+
+**提交链**（`stage-3` 之后）：`9f834b5`（三方对账 + LFS 指针四样信息 + 最小补拉）→ `769041e`（`assets list / check / deps`
+从占位变实现）→ `508f90b`（SVG 字体缺失检测）→ `02b37ec`（两项目互不污染测试）。11 文件 +1383/−68。
+测试 **201 passed**（普通）+ 4（Word）；规则 156 / **113 active** / 43 planned；ruff 干净；两样例 lint 0 诊断。
+
+### 做了什么
+
+| 叶子 | 产物 |
+|---|---|
+| `s4-asset-schema` | `config/datafiles.py`：sha256 格式、`fallback`/`derived_from` 引用完整性、诊断带行号 |
+| `s4-lfs` | `assets.py` 三方对账；接进 lint 与 build_project；渲染层静默解析；损坏图不崩 |
+| `s4-assets-cli` | `commands/assets.py`：list / check / deps、`--markdown-only`、`--part` |
+| `s4-svg` | 新规则 `ASSET/SVG-FONT-MISSING`；字体事实来源是项目模板的 styles.xml |
+| `s4-converter` / `s4-gitattributes` | 阶段 1/2 已做，本次核实 + 反向验证，无改动 |
+| `s4-tests` | `tests/test_assets.py` 22 条；5 处守门反向验证通过 |
+
+### 两条待改（已进任务树；等两个文档子代理回来再动 `src/`）
+
+1. **`s4-dedupe-pointer`**：同一文件多处引用时 `LFS-POINTER` / `MISSING` 逐条重复报（`step_response.png` 被 3 处引用 → 3 条）。
+2. **`s4-gitattr-dir-rules`**：`lfs_tracked` **不认任何带目录的 `.gitattributes` 模式**——`assets/gen/*.png`、
+   `assets/**/*.png`、`big.*` 全判 False。样例注释里恰恰推荐 `templates/*.docx` 这种写法，用户照配会得到
+   "拉取没有用"的**错误建议**。我曾把它写成"保守方向的已知限制"，写轻了；报告已改成如实说法。
+
+### 本轮的教训（比代码更重要——今天摔了四次）
+
+**一、测量工具本身会撒谎。** 四次都是"看起来是 bug"，一查是测量错：
+- 反向验证脚本在多步之间不还原被撤掉的修复 → 四项里只有一项真被验证。**每项必须独立：改 → 测 → 字节还原并校验。**
+- `uv run … | Select-Object -First 1` 之后读 `$LASTEXITCODE`，拿到的是管道提前终止后的值 → 一度显示 `assets` 在项目外
+  退出 0（假绿）。用 `subprocess` 重测是 3，与 lint / build 一致。**退出码必须脱离管道单独取。**
+- pytest 的计数行被 `Select-Object -Last 1` 取成了空行；`Where-Object` 之前带 `2>&1` 把对象流吃掉。
+  **读 pytest 输出用 Python 解析原始文本，别在 PowerShell 管道里拼。**
+- "样例 A/B 各自嵌的是自己的图"没有检验力——两边 `sample.svg` 内容**完全相同**。**断言要先问：它失败得了吗？**
+
+**二、反向验证的空结果不算通过。** 互不污染测试第一版只断言原生 SVG（直接嵌入、不走缓存），把缓存键改成按文件名寻址后
+**依然通过**。把 PNG 后备纳入断言后才真的变红。
+
+**三、不要凭印象写锚点。** `apply_patch` 里引用了不存在的 `_line_of` 函数、缩进数错（8 个空格对 12 个）、正则含 `\n`、
+PowerShell 内联含单引号的 SVG——每次都是**先 read 逐字原文再改**才解决。含引号的内容一律写进 `.scratch/*.py` 再跑。
+
+**四、说到停手就停手。** 上一轮对子代理说了"代码已停手"却继续写 `assets.py`，它撞上我的半成品。本轮对两个文档子代理承诺
+不动 `src/`——发现两条真缺陷也**先记进任务树、不改**，等它们回来。文档的实跑转录才不会过期。
+
+### 下一步
+
+子代理回来 → 抽查它们引用的文件行 → 修两条待改（各补测试 + 反向验证）→ 定稿 `docs/stage-4/README.md`（状态改"完成"）
+→ 提交 → **tag `stage-4`** → `s4-docs` / `s4-offline` / `s4-hosting` 划 done → 阶段 5。
+
+---
 ## 2026-12-20 23:45 — **tag `stage-3` 已打**；阶段 4 开工：资源清单三方对账
 
 **提交**：`80a0738`（cli.md + README 定稿）→ **tag `stage-3`**。打完验了自洽：tag 指向的提交里 `cli.md` 写"155 条 / 105 active"，那个提交的代码实际也是 155 / 105——文档说的就是代码做的。
@@ -641,4 +690,5 @@ API：`resvg_py.svg_to_bytes(svg_string=…, width=1200, background=None, skip_s
 | s0-verify | tools/report/verify/*、git 历史 | docs/stage-0/survey-verify.md |
 
 **下一步**：汇总六份 survey → 写 `docs/stage-0/README.md`（证据表）、`docs/rule-registry.md`（草表）、`docs/decisions/00x-*.md`、里程碑；抽查子代理证据后提交；关闭阶段 0，进入阶段 1。
+
 
