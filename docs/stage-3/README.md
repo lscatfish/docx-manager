@@ -2,7 +2,7 @@
 
 > 状态：**完成**（2026-12-20，tag `stage-3`）。本节只陈述可复核的证据；每个数字都能用下面的命令在本机重现。
 > 设计依据：ADR 005（三级验收与后端标注）、ADR 006（配置与诊断模型）、ADR 007（来稿回收三通道）。
-> 过程记录：`docs/work-log.md` 2026-12-20 20:20 / 20:40 / 21:05 / 22:10 四节。
+> 过程记录：`docs/work-log.md` 2026-12-20 20:20 / 20:40 / 21:05 / 22:10 / 22:35 / 22:55 各节。
 
 ## 1. 任务书的过关标准与对应证据
 
@@ -12,7 +12,8 @@
 |---|---|---|
 | 历史 bug 回归集绿 | 8 条金样全绿，对应阶段 0 勘察出的旧实现缺陷 #6/#7/#9/#10 + 编号稳定性 | `uv run pytest tests/test_historical_regressions.py -q` |
 | 错误有位置 | **三级各有各的坐标**：源稿级 `file:line`（全部 fixture 的 51 条 lint 诊断 0 条无行号）；产物级 `docx:word/document.xml#/w:p[21]`、`docx:word/styles.xml#/w:style[…]`；渲染级 `pdf:page3`。verify 的 21 条规则以前全是 `<no location>`。两条元测试守住 | `uv run pytest -k "line_number or carry_line or has_a_location" -q` |
-| 不出现假的"已验" | 渲染失败 + 旧 PDF 在场 → pdf 不进"已验证"、未验证项带真实原因、`--require pdf…` 与 `--strict` 退出 1；后端只来自事实（本次渲染或指纹对得上的构建记录），不来自用户的 `--backend`。5 条回归测试，不需要真实后端 | `uv run pytest tests/test_verify_stale_pdf.py -q` |
+| 不出现假的"已验" | 渲染失败 + 旧 PDF 在场 → pdf 不进"已验证"、未验证项带真实原因、`--require pdf…` 与 `--strict` 退出 1；缺 `pypdfium2` 同样不放行；后端只来自事实（本次渲染或指纹对得上、且自认是这一份 PDF 的构建记录），不来自用户的 `--backend`。7 条回归测试，不需要真实后端 | `uv run pytest tests/test_verify_stale_pdf.py -q` |
+| 性能记录拆分（`brief.md:97`） | 五段分别计时：解析 / 素材 / 生成 / 写出 / 验收。样例 A 实测 `解析 18.9 · 素材 5.6 · 生成 669.7 · 写出 7066.9 ms`——**91% 在 Word 渲染**，解析只占 0.2% | `uv run docxmgr --debug -C examples/acceptance-report build --pdf` |
 | JSON / 文本 / GitHub 输出 | `--format json` 每条带 `rule_id` / `severity` / `location` / `expected` / `suggestion`；`github` 对源稿级产出可点击的 `file=,line=` 注解 | `uv run docxmgr --format json -C <项目> lint` |
 | 格式和版式分层 | source（lint）/ docx（OOXML）/ pdf（已知后端）三级分开报告，不互相替代，**输出按此顺序**；始终有"未验证项"栏 | `uv run docxmgr -C examples/acceptance-report verify --levels source,docx,pdf --backend word` |
 | 实现确定性规则、测试 | 155 条登记：**105 active** / 50 planned；active 且可自动修 15 条，与 `--fix` 实现一一对应（元测试） | `uv run docxmgr rules list` |
@@ -100,8 +101,13 @@
 | 19 | **渲染失败时把旧 PDF 报成"已验证"，还标成用户要求的后端**；`--require pdf:X` 与 `--strict` 都放行 | 把"文件存在"当成"本次生成"（H9 保证旧产物还在），又把用户的 `--backend` 当成来源声明（那是意图不是事实）；`build_project` 自己吞掉 `RenderBackendError`，verify 里的 `except` 永远走不到 | 子代理实跑 |
 | 20 | **`build.json` 从来没人写**——"从记录推断后端"是死代码 | 实际是照抄 `--backend`：产物由 Word 渲染、用户写 libreoffice，报告就写 libreoffice | 修 #19 时读代码 |
 | 21 | **改稿后只 `build` 不带 `--pdf`，旧 PDF 给新稿"验收通过"** | PDF 指纹对得上但 DOCX 已重新生成——PDF 对应的是旧版面。只核 PDF 不核 DOCX | 子代理读 diff 推出，实测证实 |
+| 22 | **缺 `pypdfium2` 时 `--require pdf:word` 与 `--strict` 照样放行** | 先 `ran.append("pdf")` 再调 `verify_pdf`，导入失败时 "pdf" 已留在 ran 里——报告既写"已验证 pdf"又写"未验证" | 子代理最终一轮实跑 |
+| 23 | `--docx` 指到别处、`--pdf-file` 指向有记录的 PDF 时误报"未知来源" | 记录只按 `docx_path` 找，可记录描述的是**这一份** PDF | 子代理最终一轮实跑 |
+| 24 | 什么都没验却打印"已验证级别：（无）（后端 word，None 页）" | 后缀只看 `backend` 非空，不看 `ran` 里有没有 pdf | 修 #22 时实跑 |
+| 25 | **`build.json` 里的 `write` 段恒为 0.0**——而那恰是最贵的一段 | 记录写在 `try` 体内、计时结算在它之后：写记录时还没计时 | 做性能计时时的实跑数字不对 |
+| 26 | **性能计时拆分（任务书明列）完全没做** | 对账任务树时才发现：`src/` 里一处计时代码都没有，报告与 work-log 也没交代 | 划任务树时对账 |
 
-### #19–21：验收工具不能撒谎（ADR 005）
+### #19–24：验收工具不能撒谎（ADR 005）
 
 这是阶段 3 抓到的最严重一类缺陷，值得单独说。ADR 005 的承诺是"缺 Office 时不会出现'PDF 已验'的字样"；而修复前的实际行为是：**一份由 Word 渲染的旧 PDF，冒充成 LibreOffice 的产物通过了验收**，同一份报告的"未验证项"里还写着"PDF 渲染（无可用后端）"，退出 0。
 
@@ -113,9 +119,25 @@
 | 本次是否真的渲染 | （没问） | 权威信号是 `result.pdf_path is None` |
 | 谁渲染的 | 用户的 `--backend` | 那是**意图**；事实只有两个来源：本次渲染、构建时写下的记录 |
 
-修法：`--build` 时只认本次构建的事实；`build --pdf` 成功后真正写出 `build/<id>.build.json`（后端、页数、DOCX 与 PDF 的 sha256）；不带 `--build` 时后端只从这份记录读，且 **PDF 与 DOCX 两个指纹都对上**才采信。两条关键回归测试都做过反向验证（撤掉对应修复恰好各自变红），且不需要真实的 Word / LibreOffice。
+修法：`--build` 时只认本次构建的事实；`build --pdf` 成功后真正写出 `build/<id>.build.json`（后端、页数、DOCX 与 PDF 的 sha256）；不带 `--build` 时后端只从这份记录读，且 **PDF 与 DOCX 两个指纹都对上**才采信；三级检查**成功了才记进 `ran`**。五处关键守门都做过反向验证（撤掉对应修复恰好各自变红），且不需要真实的 Word / LibreOffice。
+
+修 #23 时我自己引入了一个**反向**的洞并当场堵上：记录改为"先按 PDF 的位置找、再看 DOCX 旁边的"之后，把 PDF 复制到别处，它能借默认位置那份记录的 `pdf_sha256`（内容相同）通过验收。补上"**候选记录必须自认是这一份 PDF**"（记录里的 `pdf` 路径与眼前这份是同一个文件）。这是有意的规则：记录描述的是"那一份"，不是"长这样的任意一份"。
 
 **教训**：两个各自正确的原则撞在一起时（H9 保留旧产物、ADR 005 诚实标注），要看清它们各自守护的是什么，而不是让一个去迁就另一个。这里 H9 守护的是"失败不毁掉好产物"，不是"旧产物可以冒充新产物"。
+
+### #25–26：性能计时拆成五段
+
+任务书 `brief.md:97` 明列"性能记录拆分解析、素材、生成、渲染与验收，不只看总时长"，这一条我漏做了——直到对账任务树、逐条核实才发现（`src/` 里一处计时代码都没有）。补上后样例 A 实测：
+
+```
+耗时：解析 18.9 · 素材 5.6 · 生成 669.7 · 写出 7066.9 · 验收 101.3 ms（共 7761.1）
+```
+
+**91% 的时间在"写出"段（Word COM 启动 + 渲染 PDF）**，解析只占 0.2%。这就是"不只看总时长"的意义：要提速该动渲染，不是解析器。
+
+实现要点（`src/docxmgr/timing.py`）：五个固定段名；素材嵌在生成里面，报告时从"生成"里扣掉，让五段之和 ≈ 总时长；计时器不吞业务异常。落点是 `build.json` 的 `timings_ms`、`build`/`verify` 的 JSON 输出、`--debug` 的一行。
+
+**教训**：任务书里每一句"要做 X"都要在收口时**逐条对回任务树**，不能只凭印象觉得"做完了"。
 
 ### 一次方向性错误（已回退）
 
