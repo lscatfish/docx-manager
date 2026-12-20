@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import json
 import sys
 from pathlib import Path
 
@@ -263,3 +264,168 @@ def test_delete_paragraph_when_c_untouched_is_candidate_delete(tmp_path: Path):
     cmp_ = _compare(root, draft, tmp_path)
     (d,) = [x for x in cmp_["items"] if x.get("kind") == "delete"]
     assert d["verdict"] == "candidate" and d["A"] == P2 and d["C"] == P2 and d["patch"]["to"] == ""
+
+
+# ---------------------------------------------------------------------------
+# review apply：默认 dry-run，显式批准才落盘
+# ---------------------------------------------------------------------------
+
+
+def _cmp(root: Path, draft: Path, tmp_path: Path) -> dict:
+    import contextlib
+    import hashlib
+    import io
+
+    with contextlib.redirect_stdout(io.StringIO()):
+        assert _run(["-C", str(root), "review", "import", str(draft)]) == 0
+        iid = f"in-{hashlib.sha256(draft.read_bytes()).hexdigest()[:12]}"
+        assert (
+            _run(["-C", str(root), "review", "compare", iid, "--out", str(tmp_path / "cmp.json")])
+            == 0
+        )
+    return json.loads((tmp_path / "cmp.json").read_text(encoding="utf-8"))
+
+
+def _md(root: Path) -> str:
+    return (root / "body" / "01_overview.md").read_text(encoding="utf-8")
+
+
+def test_apply_without_approval_changes_nothing(tmp_path: Path):
+    """默认 dry-run：不带 --approve 的 apply 不改任何文件。"""
+    root = _project(tmp_path / "p")
+    draft = _draft(
+        root,
+        tmp_path,
+        "b.docx",
+        original_text="本装置采用",
+        suffix="完成计算，结果稳定。",
+        delete_text="旧算法",
+        replace_with="新算法",
+        insert_text="",
+        comment_text="",
+    )
+    _cmp(root, draft, tmp_path)
+    before = _md(root)
+    assert _run(["-C", str(root), "review", "apply", _iid(draft)]) == 0
+    assert _md(root) == before, "没批准就落盘了"
+
+
+def test_apply_only_approved_items_and_keeps_a_backup(tmp_path: Path, capsys):
+    """显式批准后才改，只改批准条目；应用前备份、应用后 lint+build 并留 diff。"""
+
+    root = _project(tmp_path / "p")
+    draft = _draft(
+        root,
+        tmp_path,
+        "b.docx",
+        original_text="本装置采用",
+        suffix="完成计算，结果稳定。",
+        delete_text="旧算法",
+        replace_with="新算法",
+        insert_text="",
+        comment_text="",
+    )
+    cmp_ = _cmp(root, draft, tmp_path)
+    (cand,) = [x for x in cmp_["items"] if x["verdict"] == "candidate"]
+    n = cmp_["items"].index(cand) + 1  # 编号从 1 起
+    before = _md(root)
+    capsys.readouterr()
+    code = _run(["-C", str(root), "review", "apply", _iid(draft), "--approve", str(n)])
+    out = capsys.readouterr().out
+    assert code == 0, out
+    after = _md(root)
+    assert "本装置采用新算法完成计算，结果稳定。" in after and "旧算法" not in after
+    assert after.count("\n") == before.count("\n"), "只改这一行的文字，不动行数"
+    # 备份与记录
+    runs = list((root / "review" / "applied").iterdir())
+    assert len(runs) == 1, runs
+    backup = next((runs[0] / "backup").rglob("01_overview.md"))
+    assert backup.read_text(encoding="utf-8") == before, "应用前的原文备份"
+    rec = json.loads((runs[0] / "applied.json").read_text(encoding="utf-8"))
+    assert rec["approved"] == [n] and rec["applied"] == [n]
+    assert "-本装置采用旧算法" in rec["diff"] and "+本装置采用新算法" in rec["diff"]
+    assert rec["lint"]["errors"] == 0 and rec["build"]["exit"] == 0
+    assert "新算法" in out
+
+
+def test_apply_refuses_non_candidates(tmp_path: Path, capsys):
+    """冲突 / 待处理 / 批注不能被 --approve：拒绝并说明，一个字都不改。"""
+    root = _project(tmp_path / "p")
+    (root / "body" / "01_overview.md").write_text(
+        "# 概述 {#sec:overview}\n\n## 背景 {#sec:bg}\n\n"
+        + f"{P1}\n\n试验在高温下进行，共重复五次。\n\n{P3}\n",
+        encoding="utf-8",
+        newline="\n",
+    )
+    draft = _draft(
+        root,
+        tmp_path,
+        "b.docx",
+        original_text="试验在",
+        suffix="下进行，共重复三次。",
+        delete_text="常温",
+        replace_with="低温",
+        insert_text="",
+        comment_text="依据？",
+    )
+    cmp_ = _cmp(root, draft, tmp_path)
+    conflict_n = next(i + 1 for i, x in enumerate(cmp_["items"]) if x["verdict"] == "conflict")
+    comment_n = next(i + 1 for i, x in enumerate(cmp_["items"]) if x["verdict"] == "comment")
+    before = _md(root)
+    capsys.readouterr()
+    code = _run(
+        [
+            "-C",
+            str(root),
+            "review",
+            "apply",
+            _iid(draft),
+            "--approve",
+            str(conflict_n),
+            "--approve",
+            str(comment_n),
+        ]
+    )
+    cap = capsys.readouterr()
+    out = cap.out + cap.err  # 拒绝信息在 stderr
+    assert code == 1, out
+    assert "冲突" in out and "批注" in out and "一个文件都没改" in out
+    assert _md(root) == before
+    assert not (root / "review" / "applied").exists()
+
+
+def _iid(draft: Path) -> str:
+    import hashlib
+
+    return f"in-{hashlib.sha256(draft.read_bytes()).hexdigest()[:12]}"
+
+
+def test_apply_rolls_back_when_build_fails(tmp_path: Path):
+    """应用后 lint / build 有 error → 源文件从备份还原，项目回到应用前（H9 的精神：不把项目留在坏状态）。
+    制造失败：批准"插入"候选，插入的文本是一条水平线（MD/UNSUPPORTED-HR，lint error）。"""
+    root = _project(tmp_path / "p")
+    # 找一个 lint 会报 error 的写法：未定义的交叉引用 [@eq:nope@]（XREF/UNKNOWN-ID 是 error）
+    draft = _draft(
+        root,
+        tmp_path,
+        "b.docx",
+        original_text="",
+        suffix="",
+        delete_text="",
+        replace_with="",
+        insert_text="---",  # 一条水平线：MD/UNSUPPORTED-HR 是 lint error
+        comment_text="",
+    )
+    cmp_ = _cmp(root, draft, tmp_path)
+    cand = next(
+        i + 1
+        for i, x in enumerate(cmp_["items"])
+        if x["verdict"] == "candidate" and x.get("kind") == "insert"
+    )
+    before = _md(root)
+    code = _run(["-C", str(root), "review", "apply", _iid(draft), "--approve", str(cand)])
+    assert code == 1
+    assert _md(root) == before, "失败后没回滚"
+    runs = list((root / "review" / "applied").iterdir())
+    rec = json.loads((runs[0] / "applied.json").read_text(encoding="utf-8"))
+    assert rec["rolled_back"] is True and rec["applied"] == [] and rec["lint"]["errors"] >= 1

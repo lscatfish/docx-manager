@@ -80,7 +80,7 @@ def test_export_without_build_refuses(tmp_path: Path, capsys):
     assert not (root / "review").exists()
 
 
-@pytest.mark.parametrize("sub", ["list", "apply"])
+@pytest.mark.parametrize("sub", ["list"])  # apply 已实现（见 test_review_threeway.py）
 def test_unimplemented_review_subcommands_say_so(tmp_path: Path, capsys, sub):
     """s5-archive / s5-threeway 还没做：子命令存在但明说未实现，不假装成功。"""
     root = init_project(tmp_path, title="审阅4")

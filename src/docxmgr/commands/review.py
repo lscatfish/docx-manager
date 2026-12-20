@@ -16,7 +16,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from ..diagnostics import Collector, emit
-from ..exitcodes import CONFIG, OK, USAGE
+from ..exitcodes import CONFIG, DIAGNOSTICS, OK, USAGE
 from ..project import load_project
 from ..render.blocks import bookmark_name
 
@@ -42,9 +42,21 @@ def register(sub: argparse._SubParsersAction) -> None:
     cp.add_argument("incoming_id", help="review import 返回的来稿 ID（in-…）")
     cp.add_argument("--out", type=Path, help="把比较结果写成 JSON（不给则只打印核对表）")
     cp.set_defaults(handler=run, needs_project=True, review_sub="compare")
-    for name in ("list", "apply"):
-        s = sp.add_parser(name, help=f"（阶段 5 后续叶子实现）{name}")
-        s.set_defaults(handler=run, needs_project=True, review_sub=name)
+    ap = sp.add_parser(
+        "apply", help="应用候选补丁：默认 dry-run；--approve <编号>（可重复）才落盘，只改批准条目"
+    )
+    ap.add_argument("incoming_id", help="review import 返回的来稿 ID（in-…）")
+    ap.add_argument(
+        "--approve",
+        type=int,
+        action="append",
+        default=[],
+        metavar="N",
+        help="批准 compare 核对表里第 N 条（只有候选能被批准）",
+    )
+    ap.set_defaults(handler=run, needs_project=True, review_sub="apply")
+    s = sp.add_parser("list", help="（阶段 5 后续叶子实现）list")
+    s.set_defaults(handler=run, needs_project=True, review_sub="list")
     p.set_defaults(handler=run, needs_project=True, review_sub=None)
 
 
@@ -317,6 +329,84 @@ def _compare_cmd(ns: argparse.Namespace, c: Collector, project) -> int:
     return OK
 
 
+def _apply_cmd(ns: argparse.Namespace, c: Collector, project) -> int:
+    """review apply <incoming-id> [--approve N…]：默认 dry-run；显式批准才落盘。"""
+    from ..review.apply import ApplyRefused, apply_items
+    from ..review.reader import read_draft
+    from ..review.threeway import compare
+
+    root: Path = project.root
+    inbox = root / "review" / "inbox" / ns.incoming_id
+    rec_path = inbox / "incoming.json"
+    if not rec_path.is_file():
+        print(f"错误：没有这份来稿归档：{ns.incoming_id}（先 review import）", file=sys.stderr)
+        return CONFIG
+    rec = json.loads(rec_path.read_text(encoding="utf-8"))
+    baseline = None
+    if (
+        rec.get("baseline_id")
+        and (root / "review" / rec["baseline_id"] / "baseline.json").is_file()
+    ):
+        baseline = json.loads(
+            (root / "review" / rec["baseline_id"] / "baseline.json").read_text(encoding="utf-8")
+        )
+    draft = read_draft(inbox / "original.docx", section_bookmarks=_all_section_bookmarks(root))
+    cmp_ = compare(
+        project,
+        baseline,
+        draft,
+        baseline_id=rec.get("baseline_id"),
+        anchored=rec.get("status") == "anchored" and baseline is not None,
+    )
+    cmp_["incoming_id"] = ns.incoming_id
+    if not ns.approve:
+        # dry-run：把核对表带编号再打一遍
+        emit(
+            c,
+            fmt=ns.format,
+            command="review",
+            extra={"apply": {"mode": "dry-run", "compare": cmp_}},
+        )
+        if ns.format == "text":
+            print(
+                "review apply：dry-run（没有 --approve，不改任何文件）。候选补丁如下，编号用于 --approve N："
+            )
+            for i, it in enumerate(cmp_["items"], 1):
+                if it["verdict"] == "candidate":
+                    pt = it["patch"]
+                    where = f"{pt['file']}:{pt.get('line')}" + (
+                        "（节首插入）" if pt.get("after_heading") else ""
+                    )
+                    print(f"  [{i}] {it.get('anchor_id') or '?'}  {it.get('kind')}  {where}")
+                    if pt.get("from") is not None:
+                        print(f"       - {pt['from'][:70]}")
+                        print(f"       + {pt['to'][:70]}")
+                    else:
+                        print(f"       + {pt['insert'][:70]}")
+        return OK
+    try:
+        record = apply_items(project, cmp_, ns.approve)
+    except ApplyRefused as exc:
+        print(f"错误：不能应用——{exc}。一个文件都没改。", file=sys.stderr)
+        return DIAGNOSTICS
+    emit(c, fmt=ns.format, command="review", extra={"apply": {"mode": "applied", "record": record}})
+    if ns.format == "text":
+        if record["rolled_back"]:
+            print("未应用：应用后 lint / build 有 error，源文件已从备份还原。", file=sys.stderr)
+            print(f"  lint：{record['lint']}；build：{record['build']}", file=sys.stderr)
+            return DIAGNOSTICS
+        print(
+            f"已应用 {len(record['applied'])} 条（批准 {record['approved']}）：改动 {', '.join(record['changed_files']) or '无'}"
+        )
+        print("  备份与记录：review/applied/（diff 已留）")
+        print(f"  lint：{record['lint']['errors']} error；build：退出 {record['build']['exit']}")
+        if not ns.quiet:
+            for ln in record["diff"].splitlines():
+                if ln.startswith(("+", "-")) and not ln.startswith(("+++", "---")):
+                    print("  " + ln[:120])
+    return OK
+
+
 def _all_section_bookmarks(root: Path) -> set[str]:
     out: set[str] = set()
     for f in (root / "review").glob("bl-*/baseline.json"):
@@ -512,7 +602,7 @@ def run(ns: argparse.Namespace) -> int:
             file=sys.stderr,
         )
         return USAGE
-    if cmd not in ("export", "import", "compare"):
+    if cmd not in ("export", "import", "compare", "apply"):
         print(f"docxmgr review {cmd}：未实现（阶段 5 后续叶子）", file=sys.stderr)
         return USAGE
     c = Collector()
@@ -526,4 +616,6 @@ def run(ns: argparse.Namespace) -> int:
         return _export(ns, c, project)
     if cmd == "import":
         return _import(ns, c, project)
-    return _compare_cmd(ns, c, project)
+    if cmd == "compare":
+        return _compare_cmd(ns, c, project)
+    return _apply_cmd(ns, c, project)
