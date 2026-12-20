@@ -34,7 +34,46 @@
 
 ## 2. 现状流程：现在 输入 → 处理 → 产物 → 检查
 
-（待 survey-build / survey-verify 回收后画定；初稿见 `docs/work-log.md` 17:55 节）
+```
+输入（Materials/，全靠目录名与文件名 glob 约定）
+├─ 官方通知/附件2*.docx ──────────────┐ 排版基准（打开后清正文，仅留样式/封面节/种子 sectPr）
+├─ 正文/第[1-5]章_*.md（按文件名排除"写作要点"等）─┤
+├─ 前置与附录/封面.md、摘要.md、心得体会.md、附录*.md ─┤
+├─ 参考文献清单.md（"定稿引文顺序：" + 工作号→著录表）──┤
+└─ 图片/**（SVG 白名单 20 个走原生；其余 PyMuPDF→架构图_png/*.png）
+                                        │
+处理 ① build_docx.py（python-docx）     ▼
+   parse_md：手写正则逐行 → 块（h/imggrp/math/table/figcap/tabcap/p）
+   emit_block：套样式 + 大量直接格式；clean_spaces() 构建时改写文本；
+   编号全部来自源稿；[T1]→上标编号；TOC 域占位；原生 SVG 留文本标记
+                                        │ draft.docx（临时目录，位于交付目录旁）
+处理 ② build.py（Word COM，pywin32）    ▼
+   insert_word_svg（AddPicture 替换标记）→ Fields.Update → TOC.Update
+   → format_toc（TOC1-3 字体缩进）→ Repaginate → SaveAs(12) → ExportAsFixedFormat(17)
+                                        │
+产物                                   ▼
+   交付/研究报告_vN_日期.docx + _预览.pdf（replace 到位）
+   交付/DOCX版本管理/（历史来稿与产物归档 + DOCX清单.csv）
+                                        │
+检查 ③ verify.py（四步，任一不合格 exit≠0）▼
+   verify_math（公式数/残留）→ verify_spaces（中英文/单位/题注间距）
+   → verify_quotes（引用上标/弯引号）→ page_audit（Word COM 分页：标题段距、页眉页码、
+   孤行、空白页、表线、列对齐、图位、表位、一致性：序号体例/机构名/缩写首现/人称/图表引用/标点）
+```
+
+**现状的痛点（对应任务书目标）**
+
+| 痛点 | 证据 | 新工具的应对 |
+|---|---|---|
+| 正文选择靠 glob + 文件名排除，写作要点/过程稿混在同目录 | R:82-87；正文目录含 `第N章_写作要点.md`、`内容大改_*.md` | 显式清单 `[[parts]]` 锁定顺序与角色；未入清单的 .md 给 `MD/FILE-NOT-IN-MANIFEST` |
+| 未知 Markdown 静默降级为正文，无位置 | B:443-520 | AST 白名单 + 带位置的诊断；未知构造报错 |
+| 编号/交叉引用全靠手写，重排不同步 | survey-build §11 | 稳定 ID + 自动编号 + 书签/REF 域 + 解析表 |
+| 文本在构建时被静默改写 | B:670-734 | lint 只报告；`--fix` 给 diff；构建不改字 |
+| 排版参数/术语/白名单写死在代码 | R:5-87；T:3-32 | profile + 项目清单 |
+| 图片重名/越界/缓存串图/占位冒充 | survey-build §7 | 资产清单 + 哈希 + 越界/重名/LFS 指针报错 |
+| 缺文献不报错 | B:1263-1268 | `BIB/UNKNOWN-KEY` 为 error，构建失败 |
+| 目录必须 Word COM；无 Word 得到半成品 | B:1137-1145；E:60-78 | 后端可选，元数据标注 `toc_refreshed`，`verify` 列"未验证项" |
+| 产物与临时文件写进交付目录；"旧版删掉" | E:98-106；README:51 | 输出到 `build/`，原子替换；版本索引保留历史 |
 
 ## 3. 目标架构：三层边界
 

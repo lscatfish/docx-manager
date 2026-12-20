@@ -304,7 +304,7 @@ def check(self, key, ok, where, page=None):
 3. `test_heading_number_spacing`（TCS:129-141）：7 个标题编号样例（章号后两空格、其余一空格、附录 A/B 不变），且对已合格的输入幂等。
 4. `test_check_numbered_headings_and_toc`（TCS:143-161）：内存 DOCX 喂给 `verify_spaces.check()`，`标题编号间距 == 4`、`中文与数字／英文 == 2`、合计 6。
 5. `test_math`（TCS:163-167）：`emit_inline` 把 `$p$` 与 `\(\omega\)` 转成 2 个 `m:oMath`，`p.text` 不含公式文字。
-6. `test_caption_and_body`（TCS:169-178）：同一句在 figcap、tabcap、p 三种块里分别是 `图4.1 整机运行时序`（题注保留一个空格并 `keep_with_next`）与 `图4.1整机主要设计参数`式的无空格引用（此处为 `图4.1整机运行时序`）。
+6. `test_caption_and_body`（TCS:169-178）：同一句在 figcap、tabcap、p 三种块里分别是 `图4.1 整机运行时序`（题注保留一个空格并 `keep_with_next`）与 `图4.1整机运行时序`（正文引用不留空格）。
 7. `test_numbered_heading_stays_with_body`（TCS:180-185）：以"（1）"开头的段 `keep_with_next`，以"（2）"开头的段不保持。
 8. `test_placeholder`（TCS:187-190）：`add_image(doc, None, …)` 生成占位段 `［图待补：SolidWorks装配树］`。
 
@@ -527,7 +527,7 @@ def check(self, key, ok, where, page=None):
 
 1. 题注规则只对**已居中**或以 `^^ ` 开头的段落生效（PA:547）。题注丢了居中，图题、表题、图表题留白、图位、表位就都不再看它。
 2. 正文缩进只对**字号恰好 12 磅**的段落生效（PA:513）。字号错了的段落既不报缩进，也不报字号。
-3. 目录样式只对样式名以 `toc ` 开头的段落生效（PA:369），用了别的样式的目录行不会被 发现。
+3. 目录样式只对样式名以 `toc ` 开头的段落生效（PA:369），用了别的样式的目录行不会被发现。
 4. 空段识别要求行距恰好是 400 twips（PA:116），用别的行距的空段不算"垫行"。
 5. 上标只认 run 的直接格式（PA:660；VQ:23），靠样式继承的上标会被误判。
 
