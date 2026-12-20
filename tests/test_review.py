@@ -6,7 +6,6 @@ import hashlib
 import json
 import re
 import sys
-import tempfile
 from pathlib import Path
 
 import pytest
@@ -92,11 +91,13 @@ def test_unimplemented_review_subcommands_say_so(tmp_path: Path, capsys, sub):
     assert "未实现" in (out.err + out.out), (sub, out.err, out.out)
 
 
-def _incoming(root: Path, name: str = "来稿.docx", **kw) -> Path:
+def _incoming(root: Path, tmp: Path, name: str = "来稿.docx", **kw) -> Path:
     sys.path.insert(0, str(Path(__file__).parent / "fixtures"))
     import incoming_fixture
 
-    return incoming_fixture.make_incoming(root, Path(tempfile.mkdtemp(dir=".scratch")) / name, **kw)
+    return incoming_fixture.make_incoming(
+        root, tmp / name, **kw
+    )  # tmp 是 pytest 的 tmp_path：不依赖 .scratch/
 
 
 def test_import_archives_the_original_and_links_to_baseline(tmp_path: Path, capsys):
@@ -106,7 +107,7 @@ def test_import_archives_the_original_and_links_to_baseline(tmp_path: Path, caps
     root = init_project(tmp_path, title="归档")
     assert _run(["-C", str(root), "build"]) == 0
     assert _run(["-C", str(root), "review", "export"]) == 0
-    incoming = _incoming(root, original_text="这一段", suffix="的后半句。")
+    incoming = _incoming(root, tmp_path / "inc1", original_text="这一段", suffix="的后半句。")
     capsys.readouterr()
     assert _run(["-C", str(root), "review", "import", str(incoming)]) == 0
     out = capsys.readouterr().out
@@ -137,7 +138,7 @@ def test_import_archives_the_original_and_links_to_baseline(tmp_path: Path, caps
     assert _run(["-C", str(root), "review", "import", str(incoming)]) == 0
     assert len(list((root / "review" / "inbox").iterdir())) == 1
     # 不同内容的另一份来稿：各归各的，互不覆盖（固定目录名做不到这一点）
-    other = _incoming(root, name="另一份.docx", replace_with="别处改的")
+    other = _incoming(root, tmp_path / "inc2", name="另一份.docx", replace_with="别处改的")
     assert _run(["-C", str(root), "review", "import", str(other)]) == 0
     boxes = {
         b.name: b for b in (root / "review" / "inbox").iterdir()
@@ -158,7 +159,7 @@ def test_import_without_anchors_is_pending_not_guessed(tmp_path: Path, capsys):
     root = init_project(tmp_path, title="归档2")
     _run(["-C", str(root), "build"])
     _run(["-C", str(root), "review", "export"])
-    incoming = _incoming(root, name="旧稿.docx")
+    incoming = _incoming(root, tmp_path / "inc", name="旧稿.docx")
     # 把来稿里所有 _Ref_ 书签改名成 _Toc…，模拟旧构建器
     import zipfile
 
