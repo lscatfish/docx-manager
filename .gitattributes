@@ -1,0 +1,10 @@
+* text=auto eol=lf
+*.md text eol=lf
+*.toml text eol=lf
+*.py text eol=lf
+*.svg text eol=lf
+*.tmpl text eol=lf
+*.docx binary
+*.png binary
+*.jpg binary
+*.whl binary
