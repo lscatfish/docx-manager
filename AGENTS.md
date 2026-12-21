@@ -17,7 +17,7 @@ Markdown 是唯一正文主稿；DOCX/PDF 是构建产物与审阅快照。
 |---|------|------|
 | H1 | **只写 `D:\code\docx-manager`** | 可以读工作区外的任何文件，可以在工作区内装工具/建 venv；**绝不**写工作区外（含 DigitalTwin、用户全局配置、全局 pip）。临时文件也只能放工作区 `.scratch/`（已 gitignore）。 |
 | H2 | **DigitalTwin 只读** | `D:/code/DigitalTwin` 仅作参考。不运行其会原地改文件的脚本；`tools/report/build/report_source.py` 有未提交本地改动，绝不覆盖。 |
-| H3 | **不推送远端** | 本地 git 提交可以；`git push` 不做，直到用户明确要求。 |
+| H3 | **远端 = 私有仓库 `lscatfish/docx-manager`，保持 private**（用户 2026-12-21 13:27："该推送到云端就推送到云端，该初始化我云端的仓库就初始化"） | `origin` 已建（`gh repo create --private`）。整组提交 / 阶段过关后 `git push origin main --tags`。**不得改为公开、不得另建公开仓库**：`docs/stage-0/`、`docs/stage-5/`、`docs/stage-6/`、`rule-registry.md` 共 12 份文件标了"公开发布前需脱敏"（比赛、队员、学校信息）——要公开先脱敏并问用户。不 `--force`，不改写已推送的历史。 |
 | H4 | **不装全局依赖、不迁历史** | 全部依赖走 uv 项目环境（`.venv`）。不 `uv tool install`、不 `pip install --user`。 |
 | H5 | **私有内容不入通用包** | 比赛附件、队伍资料、私有图像路径、SVG 白名单、报告正文、数据、字体文件、旧稿、官方模板 .docx —— 一律不复制进 `src/`、`tests/`、`examples/`。通用包只含合成内容。 |
 | H6 | **核心包不认识具体项目** | 不 import DigitalTwin、不硬编码 Materials/比赛/个人/固定章节/图号/Windows/Office/私有 LFS 地址。一切经项目清单与 profile 配置。 |
@@ -30,6 +30,7 @@ Markdown 是唯一正文主稿；DOCX/PDF 是构建产物与审阅快照。
 | H13 | **子代理并发 ≤ 3**（用户 2026-12-20 指示）。派出前用 `list_agents` 看运行数；满 3 个就自己干活或收尾，等有结果回来再派。首批 6 个属用户明示"不用管"的例外。 | |
 | H14 | **禁止降采样**（用户 2026-12-21 04:10 明示"禁止降采样！！！"）：任何图片——源图、产物 DOCX 里的图、来稿里的图——都**不缩放、不重编码、不压缩、不转格式**，嵌入时原字节照搬。背景：实测 DigitalTwin v113 的 37.79 MB 里 37.56 MB 是图，>1200 dpi 的 11 张占 11.8 MB；我曾提议构建时按显示尺寸降到 ≤300 dpi（实验省 30%），用户否决。版本占用空间的抑制只能走**不碰图、不碰稿**的路线（去重、去冗余副本、外链 / LFS 指针、归档旧版），且任何一条都要先问过用户。lint 可以**报告**有效 dpi 过高（只读、不改），让人自己决定。 | |
 | H15 | **库与 example 分开，库可独立迁移**（用户 2026-12-21 04:26）：`src/docxmgr` 只含通用能力与包数据（内置 profile / 骨架 / 模板规格），wheel 只含 `docxmgr/`；`examples/`、`docs/`、`tests/`、`private/` 一律不进 wheel。库代码与提示文本**不得假设仓库布局**（不写 `uv sync --extra`、不写 `templates/base.toml` 这种样例文件名——从清单读）。实证机械化：`tests/test_migratability.py`（全新 venv 只装 wheel → init/lint/build）、`tests/test_wheel_contents.py`。版本占用：git 管理后历史版本按需合成、tag 标版本，**工具不加任何去重 / 归档 / 外链逻辑**（Q28 已自决）。 | |
+| H16 | **阶段 7 范围 = "对账里不存在的全部支持"**（用户 2026-12-21 13:27）：局部格式（`[文字]{…}` 可嵌套、段落 / 标题属性）、表内放图 / 合并单元格 / 表内套表、扩展接口、验收不依赖内置样式名、文档随包、Python 版本下限、CI、未实现的规则、已知缺陷——逐项做完。语法与接口的取舍见 ADR 009 / 010 / 011。拿不准的仍按 H10 选保守方案并记 `open-questions.md`。**许可证与 PyPI 发布仍由用户定**（Q08 / Q32），不得擅自公开或发布。 | |
 
 ## 3. 目录约定
 
