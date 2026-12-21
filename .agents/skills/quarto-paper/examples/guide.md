@@ -10,7 +10,7 @@ cd demo-paper
 quarto render paper.qmd --to docx --no-execute
 ```
 
-打开 paper.docx。先找“计算公式”和“转速响应”，检查公式编号、图题和后文引用。[源稿](../templates/writing/paper.qmd) 中的模板路径在创建时会调整为本地 reference.docx。[对照图片](../templates/format/README.md) 展示了段落、字符和公式样式。
+paper.docx 是中间稿。按下方流程生成排版稿后再与样张比较。先找“计算公式”和“转速响应”，检查公式编号、图题和后文引用。[源稿](../templates/writing/paper.qmd) 中的模板路径在创建时会调整为本地 reference.docx。[对照图片](../templates/format/README.md) 展示了段落、字符和公式样式。
 
 **练习**　把图题改成“给定转速变化后的响应”，保留 `#fig-response`，重新构建。正文中的 `@fig-response` 应仍指向该图。实际项目中还要根据事实改正文、坐标、图源和结论。
 
@@ -37,6 +37,16 @@ quarto render flow.qmd --to docx --no-execute
 ```
 
 [源稿](flow.qmd) 配套 [原图](flow.svg)。核对三个框、两条箭头、图题和下文引用。width 控制纸面尺寸。若提示缺少 rsvg-convert，核对 DOCX 中是否保留 SVG、目标阅读器能否显示。记录兼容风险，不另存位图替换原图。
+
+## 生成和对照图相同的普通稿
+
+从最初的工作目录执行。以下命令使用桌面 Word 导出 PDF。没有桌面 Word 时去掉 `--word`，仍可生成排版后的 DOCX。
+
+```sh
+uv run .agents/skills/quarto-paper/scripts/word_report.py demo-book/_book/测量方法与复核.docx demo-book/排版稿.docx --layout-only --word
+```
+
+检查第3页的表1-1、表1-2，前者三条线，后者四条线。第4页的“式（1.1）”和“表1-2”均为黑色，点击后回到第3页。
 
 ## 生成带分节的交付稿
 

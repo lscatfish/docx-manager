@@ -17,6 +17,10 @@ _book/
 *.docx
 !/.agents/skills/quarto-paper/templates/format/reference.docx
 *.pdf
+!/.agents/skills/quarto-paper/references/standards/GB-T-15835-2011.pdf
+!/.agents/skills/quarto-paper/references/standards/GB-T-3101-1993.pdf
+!/.agents/skills/quarto-paper/references/standards/GB-T-7713.2-2022.pdf
+!/.agents/skills/quarto-paper/references/standards/CY-T-170-2019.pdf
 *.env
 .env.*
 *.key

@@ -1,7 +1,7 @@
 <!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>论文排版对照</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#f3f4f1;color:#172d32;font:16px/1.65 "Microsoft YaHei",sans-serif}main{max-width:1300px;padding:24px 4%;margin:auto}nav{background:#123d43;color:white;display:flex;flex-wrap:wrap;gap:6px 24px;padding:12px 4%;position:sticky;top:0}nav a{color:white;text-decoration:none;font-size:14px}a{color:#10685f}h1{font-size:34px;margin-bottom:0}h2{font-size:23px;margin-top:40px}small{color:#26776b;letter-spacing:2px}section{scroll-margin:100px;border-top:1px solid #c5d0ca;margin-top:26px}article{display:grid;grid-template-columns:1fr 1fr;gap:22px;align-items:start}article>div{min-width:0}pre{white-space:pre-wrap;overflow-wrap:anywhere;font:15px/1.8 Consolas,"Microsoft YaHei",monospace;background:#e4ece8;padding:22px;margin-top:10px;border-left:3px solid #37877a}img{margin-top:10px;width:100%;display:block;box-shadow:0 3px 14px #132a3017} @media(max-width:780px){article{display:block}nav{position:static}h1{font-size:26px}}
-</style><nav><a href="#p1">01 封面与摘要</a><a href="#p2">02 混排与公式</a><a href="#p3">03 插图与表格</a><a href="#p4">04 脚注与链接</a><a href="#p5">05 表内图片</a><a href="#p6">06 跨章引用</a><a href="#p7">07 参考文献</a></nav><main><small>QUARTO / WORD</small><h1>论文排版对照</h1><p>左侧是可复制的源稿，右侧是相应 DOCX 经 LibreOffice 导出的页面。点图打开原图。前四页属于单篇，后三页来自多章工程。</p><a href="reference.docx">Word 样式模板</a>　<a href="../writing/paper.qmd">单篇源稿</a>　<a href="../../edit.md">编辑规约</a><section id="p1"><h2>01　封面与摘要</h2><article><div><small>QUARTO 源稿</small><pre>---
+</style><nav><a href="#p1">01 封面与摘要</a><a href="#p2">02 混排与公式</a><a href="#p3">03 插图与表格</a><a href="#p4">04 脚注与链接</a><a href="#p5">05 三线表和四线表</a><a href="#p6">06 跨章引用</a><a href="#p7">07 参考文献</a></nav><main><small>QUARTO / WORD</small><h1>论文排版对照</h1><p>左侧是可复制的源稿，右侧是用 word_report.py --layout-only 排版后经桌面 Word 导出的页面。点图打开原图。前四页属于单篇，后三页来自多章工程。</p><a href="reference.docx">Word 样式模板</a>　<a href="../writing/paper.qmd">单篇源稿</a>　<a href="../../edit.md">编辑规约</a><section id="p1"><h2>01　封面与摘要</h2><article><div><small>QUARTO 源稿</small><pre>---
 title: &quot;转速响应试验&quot;
 subtitle: &quot;技术论文写作示例 · 合成数据&quot;
 lang: zh
@@ -45,24 +45,24 @@ execute:
 
 ## 计算公式
 
-设给定转速为 $n_0$，第 $i$ 次采样的转速为 $n_i$，窗口内共有 $N$ 个样本。按 @eq-error 计算相对偏差。
+为比较两组参数下的稳态表现，我们取每次试验最后1 s的转速读数，按[@eq-error]计算相对偏差。
 
 $$
 e = \frac{\bar n-n_0}{n_0}\times 100\%, \qquad
 \bar n = \frac{1}{N}\sum_{i=1}^{N} n_i
 $$ {#eq-error}
 
-当 $n_0=0$ 时，单独报告绝对偏差，不计算相对偏差。</pre></div><div><small>DOCX 渲染结果</small><a href="preview/page-2.png"><img alt="混排与公式" src="preview/page-2.png"></a></div></article></section><section id="p3"><h2>03　插图与表格</h2><article><div><small>QUARTO 源稿</small><pre># 结果与讨论 {#sec-results}
+式中，$n_0$为给定转速，$n_i$为第$i$次采样的转速，$N$为窗口内的样本数，$\bar n$为平均转速。给定转速为零时只报告绝对偏差。</pre></div><div><small>DOCX 渲染结果</small><a href="preview/page-2.png"><img alt="混排与公式" src="preview/page-2.png"></a></div></article></section><section id="p3"><h2>03　插图与表格</h2><article><div><small>QUARTO 源稿</small><pre># 结果与讨论 {#sec-results}
 
 ## 转速响应
 
-按 @sec-method 的步骤记录转速。@fig-response 示意给定变化后转速随时间的变化过程。
+按[@sec-method]的步骤记录转速。[@fig-response]示意给定变化后转速随时间的变化过程。
 
 ![转速阶跃响应示意](response.png){#fig-response width=115mm}
 
 ## 两组偏差对比
 
-@tbl-error 列出两组试验结果。B 组绝对偏差比 A 组小9 r/min。
+曲线先越过给定值，随后回落并逐渐趋于稳定。为了比较稳定后的转速，我们按同一时间窗口计算两组平均值，结果见[@tbl-error]。
 
 | 参数组 | 给定转速（r/min） | 平均转速（r/min） | 相对偏差 |
 |:------|-----------------:|-----------------:|--------:|
@@ -71,19 +71,19 @@ $$ {#eq-error}
 
 : 两组控制参数下的稳态偏差 {#tbl-error}
 
-**适用范围**　两组结果仅用于比较当前负载下的稳态偏差。要评价响应速度，还需给出调节时间及其判定区间。</pre></div><div><small>DOCX 渲染结果</small><a href="preview/page-3.png"><img alt="插图与表格" src="preview/page-3.png"></a></div></article></section><section id="p4"><h2>04　脚注与链接</h2><article><div><small>QUARTO 源稿</small><pre># 结论与复核 {#sec-summary}
+两组平均转速均低于给定值。A组相差15 r/min，B组相差6 r/min。在相同负载下，B组的稳态转速绝对偏差比A组小9 r/min。</pre></div><div><small>DOCX 渲染结果</small><a href="preview/page-3.png"><img alt="插图与表格" src="preview/page-3.png"></a></div></article></section><section id="p4"><h2>04　脚注与链接</h2><article><div><small>QUARTO 源稿</small><pre># 结论与复核 {#sec-summary}
 
-在相同给定转速和负载下，B 组的绝对偏差为[6 r/min]{custom-style=&quot;Value&quot;}，低于 A 组的15 r/min。现有数据不足以判断负载变化后的跟踪性能。
+在相同给定转速和负载下，B组的绝对偏差为[6 r/min]{custom-style=&quot;Value&quot;}，低于A组的15 r/min。这组数据用于比较稳态偏差，未覆盖负载突变工况。
 
 ## 复核步骤
 
 1. 按试验编号核对原始记录和给定值。
-2. 依据 @eq-error 重新计算每个窗口的相对偏差。
-3. 将结果与 @tbl-error 逐行比较，记录舍入前的数值。
+2. 依据[@eq-error]重新计算每个窗口的相对偏差。
+3. 将结果与[@tbl-error]逐行比较，记录舍入前的数值。
 
 ## 数据说明
 
-- 转速单位为 r/min，时间单位为 s。
+- 转速单位为r/min，时间单位为s。
 - 每组使用三次重复试验，不将同一段记录的采样点当作独立试验。
 - 图形与数据的使用范围见脚注。[^scope]
 
@@ -91,13 +91,17 @@ $$ {#eq-error}
 
 ## 相关资料
 
-文内链接可返回[试验方法](#sec-method)。排版语法见 [Pandoc 用户手册](https://pandoc.org/MANUAL.html)。</pre></div><div><small>DOCX 渲染结果</small><a href="preview/page-4.png"><img alt="脚注与链接" src="preview/page-4.png"></a></div></article></section><section id="p5"><h2>05　表内图片</h2><article><div><small>QUARTO 源稿</small><pre># 测量方法 {#part-method}
+文内链接可返回[试验方法](#sec-method)。排版语法见[Pandoc用户手册](https://pandoc.org/MANUAL.html)。</pre></div><div><small>DOCX 渲染结果</small><a href="preview/page-4.png"><img alt="脚注与链接" src="preview/page-4.png"></a></div></article></section><section id="p5"><h2>05　三线表和四线表</h2><article><div><small>QUARTO 源稿</small><pre># 测量方法 {#part-method}
 
-记录两次读数 $x_1$ 与 $x_2$，按 @eq-mean 计算算术平均值。图像用于标识记录类型。
+为比较两次读数，我们先统一长度单位，再按[@eq-mean]计算算术平均值。
 
 $$
 \bar{x}=\frac{x_1+x_2}{2}
 $$ {#eq-mean}
+
+式中，$x_1$和$x_2$分别为两次读数，$\bar{x}$为算术平均值。复核时，两次读数的权重相同。
+
+原始记录分为曲线和读数两类。曲线用来查看响应过程，读数用于计算平均值。[@tbl-record]给出曲线记录的示例。
 
 | 对象 | 记录示意 |
 |:-----|:--------:|
@@ -105,17 +109,28 @@ $$ {#eq-mean}
 
 : 记录类型与图例 {#tbl-record}
 
-文档中的公式和表格采用 Pandoc Markdown 语法 [@pandoc-manual]。</pre></div><div><small>DOCX 渲染结果</small><a href="preview/book-sample-3.png"><img alt="表内图片" src="preview/book-sample-3.png"></a></div></article></section><section id="p6"><h2>06　跨章引用</h2><article><div><small>QUARTO 源稿</small><pre># 结果复核 {#part-results}
+两组各记录一次长度，记录次数见[@tbl-count]。
 
-按照[测量方法](method.qmd#part-method)中的 @eq-mean 计算。两次读数分别为12 mm和14 mm，平均值为[13 mm]{custom-style=&quot;Value&quot;}。
+| 组别 | 记录次数/次 |
+|:----:|:-----------:|
+| A    | 1           |
+| B    | 1           |
+| 合计 | 2           |
+
+: 各组记录次数 {#tbl-count}
+
+我们按Pandoc手册[@pandoc-manual]中的表格语法整理记录。复核时，先查表中的记录次数，再逐项核对两次读数。</pre></div><div><small>DOCX 渲染结果</small><a href="preview/book-sample-3.png"><img alt="表内图片" src="preview/book-sample-3.png"></a></div></article></section><section id="p6"><h2>06　跨章引用</h2><article><div><small>QUARTO 源稿</small><pre># 结果复核 {#part-results}
+
+按[测量方法](method.qmd#part-method)中的[@eq-mean]，12 mm和14 mm的平均值为[13 mm]{custom-style=&quot;Value&quot;}。
 
 ::: {custom-style=&quot;NoteText&quot;}
-复核时须使用同一单位。@tbl-record 中的曲线只演示表内图片，与本节读数无关。
-:::</pre></div><div><small>DOCX 渲染结果</small><a href="preview/book-sample-4.png"><img alt="跨章引用" src="preview/book-sample-4.png"></a></div></article></section><section id="p7"><h2>07　参考文献</h2><article><div><small>QUARTO 源稿</small><pre># 参考文献 {.unnumbered}
+[@tbl-record]中的曲线用于查看响应过程。[@tbl-count]列出记录次数，不能用记录次数代替长度读数。
+:::
+
+两次读数分别比平均值低1 mm和高1 mm，偏差之和为零。两组一共记录两次，与记录表的合计数一致。</pre></div><div><small>DOCX 渲染结果</small><a href="preview/book-sample-4.png"><img alt="跨章引用" src="preview/book-sample-4.png"></a></div></article></section><section id="p7"><h2>07　参考文献</h2><article><div><small>QUARTO 源稿</small><pre># 参考文献 {.unnumbered}
 
 ::: {#refs}
 :::
-
 
 @manual{pandoc-manual,
   title = {Pandoc User&#x27;s Guide},

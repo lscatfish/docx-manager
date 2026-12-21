@@ -10,7 +10,7 @@
 
 [下载 reference.docx](reference.docx) · [单篇源稿](../writing/paper.qmd) · [多章源稿](../writing/book/README.md) · [编辑规约](../../edit.md)
 
-样图来自实际构建的 DOCX，经 LibreOffice 导出 PDF 后按页渲染。页面是 A4，四边20 mm，装订线10 mm。中文字体按下表，西文默认 Times New Roman。字体和分页以指定交付环境为准。
+基础样图来自 Quarto 中间稿，用 [word_report.py](../../scripts/word_report.py) 的 `--layout-only --word` 生成排版稿并由桌面 Word 导出 PDF 后逐页渲染。页面是 A4，四边20 mm，装订线10 mm。中文字体按下表，西文默认 Times New Roman。字体和分页以指定交付环境为准。
 
 | 用途 | 样式 | 字体与行距 |
 |---|---|---|
@@ -42,7 +42,7 @@ $$
 \bar n=\frac{1}{N}\sum_{i=1}^{N}n_i
 $$ {#eq-mean}
 
-按 @eq-mean 计算平均值。
+按[@eq-mean]计算平均值。
 ```
 
 固定行距只给纯文字段。高分式、图片、表内图需要能撑开的行距。对照粗体的中西文、公式上下标及说明段的间距。
@@ -60,7 +60,7 @@ $$ {#eq-mean}
 
 : 稳态偏差 {#tbl-error}
 
-结果见 @fig-response 和 @tbl-error 。
+结果见[@fig-response]和[@tbl-error]。
 ```
 
 图题在下，表题在上。对照图像上下边界是否可见、表头单位是否清楚。图源为仓库合成素材的原字节副本。
@@ -80,6 +80,8 @@ $$ {#eq-mean}
 ![结论、脚注与链接](preview/page-4.png)
 
 ## 5　多章图表和文献
+
+第3页同时展示无合计的三线表和有合计的四线表。顶底线1.5磅，其余横线0.75磅，表题居中。第4页的章节、公式和表号均可点击，文字黑色。
 
 按顺序对照 [method.qmd](../writing/book/method.qmd)、[results.qmd](../writing/book/results.qmd) 和 [sources.bib](../writing/book/sources.bib)。确认式号和表号跨章后仍指向第一章。手册示例没有出版年份，故默认引文显示“不详”。
 

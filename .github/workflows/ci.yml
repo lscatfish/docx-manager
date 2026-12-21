@@ -8,5 +8,9 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v10.4.2
+      - uses: quarto-dev/quarto-actions/setup@8a96df13519ee81fd526f2dfca5962811136661b
+        with:
+          version: "1.11.9"
+      - run: quarto --version
       - run: uv run --locked pytest -q
       - run: uv run --locked ruff check tests .agents/skills/quarto-paper/scripts

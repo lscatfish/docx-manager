@@ -115,12 +115,181 @@ def legacy(doc):
     print(f"{len(keys)} captions, {refs} references")
 
 
+def _set(parent, key, **attrs):
+    for old in parent.findall(qn("w:" + key)):
+        parent.remove(old)
+    parent.append(node(key, **attrs))
+
+
+def _black(props):
+    _set(props, "color", val="000000")
+    _set(props, "u", val="none")
+
+
+def _table_font(p):
+    for r in p.xpath("./w:r | ./w:hyperlink/w:r"):
+        props = r.get_or_add_rPr()
+        _set(
+            props,
+            "rFonts",
+            ascii="Times New Roman",
+            hAnsi="Times New Roman",
+            eastAsia="宋体",
+        )
+        _set(props, "sz", val=21)
+
+
+def _paragraph(p, alignment):
+    # Quarto can emit two pPr elements for a caption. Keep just one alignment.
+    props = p.get_or_add_pPr()
+    for extra in p.findall(qn("w:pPr"))[1:]:
+        props.extend(list(extra))
+        p.remove(extra)
+    _set(props, "jc", val=alignment)
+    _set(props, "ind", firstLine=0)
+
+
+def _label(container, caption=False):
+    runs = container.xpath(".//w:t")
+    if len(runs) < 2 or runs[0].text not in {"图", "表", "式", "小节", "章", "节"}:
+        return
+    value = runs[1].text or ""
+    if not re.match(r"^[ \u00a0]*\d", value):
+        return
+    value = value.lstrip(" \u00a0")
+    if runs[0].text in {"图", "表"}:
+        value = re.sub(r"^(\d+)\.(\d+)(?![.\d])", r"\1-\2", value)
+    if runs[0].text == "式" and re.fullmatch(r"\d+(?:\.\d+)*", value):
+        value = f"（{value}）"
+    if caption:
+        value = re.sub(r"^(\d+(?:[.-]\d+)*):[ \u00a0]*", r"\1　", value)
+    runs[1].text = value
+
+
+def _lines(tbl):
+    rows = tbl.xpath("./w:tr")
+    if len(rows) < 2 or not rows[0].xpath("./w:trPr/w:tblHeader"):
+        return
+    # Pandoc marks the first row of image grids as a header too.
+    if not "".join(rows[0].xpath("./w:tc/w:p//w:t/text()")).strip():
+        return
+    _set(tbl.tblPr, "jc", val="center")
+    if tbl.xpath("./w:tr/w:tc/w:tcPr/w:vMerge | ./w:tr/w:tc/w:tcPr/w:gridSpan") or any(
+        row.xpath("./w:trPr/w:tblHeader") for row in rows[1:]
+    ):
+        raise ValueError("合并单元格或多层表头需单独核对表线")
+    cells = [r.xpath("./w:tc") for r in rows]
+    if len({len(row) for row in cells}) != 1:
+        raise ValueError("请先检查表格列数")
+    values = [
+        ["".join(c.xpath("./w:p//w:t/text()")).strip() for c in row] for row in cells
+    ]
+    total = "".join(values[-1][0].split()) in {"合计", "总计"}
+    data = values[1:-1] if total else values[1:]
+    long_cols = {
+        j
+        for j in range(len(values[0]))
+        if data and sum(len(row[j]) for row in data) > 18 * len(data)
+    }
+    for i, row in enumerate(cells):
+        for j, c in enumerate(row):
+            pr = c.get_or_add_tcPr()
+            for old in pr.findall(qn("w:tcBorders")):
+                pr.remove(old)
+            borders = node("tcBorders")
+            for side, size in (
+                ("top", 12 if i == 0 else 6 if total and i == len(cells) - 1 else 0),
+                ("left", 0),
+                ("bottom", 6 if i == 0 else 12 if i == len(cells) - 1 else 0),
+                ("right", 0),
+            ):
+                borders.append(
+                    node(side, val="single", sz=size, color="000000")
+                    if size
+                    else node(side, val="nil")
+                )
+            pr.insert_element_before(borders, "w:shd", "w:tcMar", "w:vAlign")
+            for p in c.xpath("./w:p"):
+                _paragraph(p, "left" if i and j in long_cols else "center")
+                _table_font(p)
+                if p.xpath(".//w:drawing"):
+                    spacing = p.get_or_add_pPr().get_or_add_spacing()
+                    spacing.set(qn("w:before"), "80")
+                    spacing.set(qn("w:after"), "80")
+
+
+def _tighten(p):
+    """Keep mathematical objects and unit spacing intact across run splits."""
+    styles = p.xpath("./w:pPr/w:pStyle/@w:val")
+    if not styles or styles[0] not in {
+        "BodyText",
+        "FirstParagraph",
+        "BlockText",
+        "Dense",
+        "NoteText",
+        "FixedBody",
+        "Compact",
+    }:
+        return
+    if p.xpath(
+        ".//w:instrText | .//w:tab | .//w:br | .//w:drawing | .//w:rStyle[@w:val='VerbatimChar']"
+    ):
+        return
+    nodes = []
+    for item in p.xpath("./w:r/w:t | ./w:hyperlink/w:r/w:t | ./m:oMath"):
+        if item.tag == qn("m:oMath"):
+            _tighten_text(nodes)
+            nodes = []
+        else:
+            nodes.append(item)
+    _tighten_text(nodes)
+
+
+def _tighten_text(nodes):
+    text = "".join(t.text or "" for t in nodes)
+    spaces = set()
+    for m in re.finditer(
+        r"(?<=[一-鿿])[ \u00a0　]+(?=[0-9A-Za-z])|(?<=[0-9A-Za-z])[ \u00a0　]+(?=[一-鿿])",
+        text,
+    ):
+        spaces.update(range(m.start(), m.end()))
+    if not spaces:
+        return
+    start = 0
+    for t in nodes:
+        value = t.text or ""
+        t.text = "".join(c for i, c in enumerate(value, start) if i not in spaces)
+        start += len(value)
+
+
+def layout(doc):
+    for style in doc.styles:
+        if style.style_id in {"Hyperlink", "FollowedHyperlink"}:
+            _black(style.element.get_or_add_rPr())
+    for p in doc._element.xpath("//w:p"):
+        _tighten(p)
+        for link in p.xpath("./w:hyperlink"):
+            for run in link.xpath(".//w:r"):
+                _black(run.get_or_add_rPr())
+            _label(link)
+        if p.xpath('./w:pPr/w:pStyle[@w:val="ImageCaption" or @w:val="TableCaption"]'):
+            _label(p, caption=True)
+            _paragraph(p, "center")
+            _table_font(p)
+        props = p.get_or_add_pPr()
+        _set(props, "autoSpaceDN", val=0)
+        _set(props, "autoSpaceDE", val=0)
+    for tbl in doc._element.xpath("//w:tbl"):
+        _lines(tbl)
+
+
 def prepare(src, dest, title, convert):
     doc = Document(src)
     if len(doc.sections) != 1 or doc._element.xpath(
         '//w:instrText[contains(.,"TOC ")]'
     ):
         raise ValueError("请使用单节且 toc: false 的 Quarto 原始输出")
+    layout(doc)
     if convert:
         legacy(doc)
     heads = [p for p in doc.paragraphs if p.style.style_id == "Heading1"]
@@ -192,7 +361,7 @@ def prepare(src, dest, title, convert):
     doc.save(dest)
 
 
-def refresh(path):
+def refresh(path, *, layout_only=False):
     import win32com.client
 
     word = win32com.client.DispatchEx("Word.Application")
@@ -204,6 +373,10 @@ def refresh(path):
             str(path), AddToRecentFiles=False, ConfirmConversions=False
         )
         try:
+            if layout_only:
+                d.Repaginate()
+                d.ExportAsFixedFormat(str(path.with_suffix(".pdf")), 17)
+                return
             d.Fields.Update()
             toc = d.TablesOfContents(1)
             toc.Update()
@@ -242,7 +415,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source", type=Path)
     parser.add_argument("output", type=Path)
-    parser.add_argument("--header", required=True)
+    parser.add_argument("--header")
+    parser.add_argument(
+        "--layout-only", action="store_true", help="只做中文排版，不分节或生成目录"
+    )
     parser.add_argument("--legacy-captions", action="store_true")
     parser.add_argument("--word", action="store_true")
     args = parser.parse_args()
@@ -256,9 +432,18 @@ def main():
     tmp = out.with_stem(out.stem + ".building")
     if tmp.exists() or tmp.with_suffix(".pdf").exists():
         parser.error("临时输出已存在")
-    prepare(args.source, tmp, args.header, args.legacy_captions)
+    if args.layout_only:
+        if args.legacy_captions or args.header:
+            parser.error("--layout-only 不与 --header 或 --legacy-captions 合用")
+        doc = Document(args.source)
+        layout(doc)
+        doc.save(tmp)
+    else:
+        if not args.header:
+            parser.error("分节交付需要 --header")
+        prepare(args.source, tmp, args.header, args.legacy_captions)
     if args.word:
-        refresh(tmp)
+        refresh(tmp, layout_only=args.layout_only)
     if images(args.source) - images(tmp):
         raise ValueError("媒体内容发生变化")
     tmp.rename(out)

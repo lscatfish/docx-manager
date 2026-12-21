@@ -10,6 +10,22 @@ from docx import Document
 SKILL = Path(__file__).resolve().parents[1] / ".agents/skills/quarto-paper"
 
 
+def test_offline_standards():
+    folder = SKILL / "references/standards"
+    for stem in (
+        "GB-T-15835-2011",
+        "GB-T-3101-1993",
+        "GB-T-7713.2-2022",
+        "CY-T-170-2019",
+    ):
+        assert (folder / f"{stem}.pdf").read_bytes().startswith(b"%PDF-")
+    for stem, pages in (("GB-T-15835-2011", 11), ("GB-T-3101-1993", 20)):
+        text = (folder / f"{stem}.md").read_text("utf8")
+        assert [int(n) for n in re.findall(r"<!-- PDF 第(\d+)页 -->", text)] == list(
+            range(1, pages + 1)
+        )
+
+
 @pytest.mark.parametrize("kind", ["paper", "book", "svg"])
 def test_standalone_example(tmp_path, kind):
     skill = shutil.copytree(SKILL, tmp_path / "skill")
