@@ -5,6 +5,12 @@
 
 ---
 
+## 2026-12-21 — 数字与量值国标转录及模板对照
+
+- 按用户指定由三位 Luna 分页转录，两份本地 Markdown 和阅读入口位于 private/standards，不上传。两份文件分别覆盖 10、20 页，以 PDF 顺序注释定位。抽查水印页、分组、单位表、量纲、希腊字母、修约和附录公式，并修正错字。扫描稿的印刷细节仍以原件为准。
+- Pandoc 转 MathML HTML 无警告，量和单位稿解析到 19 个表格、364 个数学表达式。edit.md、Skill、docs/standards 和规则登记区分旧工具惯例与科技稿写法。单篇与多章样稿重建，DOCX 保留两类不换行空格，已更新对照页。
+- 离线回归 499 passed、6 deselected。ruff check、format --check、Skill 结构检查通过。未做桌面 Word 验收。
+
 ## 2026-12-21 — 数字与单位原文核对
 
 核对 GB/T 15835—2011 第 5.1.1 条和 GB/T 3101—1993 第 3.3.1、3.4 条。两份原文分别为 10、20 页，已看 PDF 第 6、12 页。全文保留在本地 private/standards，docs/standards/README.md 提供原文链接和条款，edit.md 区分科技分组、单位间隔与中文行文。

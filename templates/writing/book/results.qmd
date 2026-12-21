@@ -1,6 +1,6 @@
 # 结果复核 {#part-results}
 
-按照[测量方法](method.qmd#part-method)中的 @eq-mean 计算。两次读数分别为 12 mm 和 14 mm，平均值为 [13 mm]{custom-style="Value"}。
+按照[测量方法](method.qmd#part-method)中的 @eq-mean 计算。两次读数分别为12 mm和14 mm，平均值为[13 mm]{custom-style="Value"}。
 
 ::: {custom-style="NoteText"}
 复核时须使用同一单位。@tbl-record 中的曲线只演示表内图片，与本节读数无关。
