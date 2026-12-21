@@ -543,6 +543,12 @@ for rid, title, desc, kw in _rows(
             {"layer": "profile", "category": "TEMPLATE"},
         ),
         (
+            "DOCX/TABLE-HEADER",
+            "重复表头",
+            "表格首行未设 tblHeader（跨页时不重复表头）；profile 的 layout.table.repeat_header = false 时不查",
+            {"default": Severity.WARN, "layer": "profile", "category": "TEMPLATE"},
+        ),
+        (
             "DOCX/CAPTION-ADJACENCY",
             "题注相邻",
             "图题在下、表题在上且与图表相邻；同类/异类题注相邻时间距符合 profile",
@@ -584,17 +590,30 @@ for rid, title, desc, kw in _rows(
 for rid, title, desc, kw in _rows(
     [
         ("PDF/BLANK-PAGE", "空白页", "无文字且无图的页", {}),
-        ("PDF/ORPHAN-HEADING", "孤标题", "标题在页末而其下正文在下一页", {}),
+        (
+            "PDF/ORPHAN-HEADING",
+            "孤标题",
+            "标题（产物里样式映射到 heading.N 的段落）是本页正文的最后一行，其下正文在下一页",
+            {},
+        ),
         ("PDF/CAPTION-SEPARATED", "题注与图表分离", "题注与对应图/表不在同页", {}),
-        ("PDF/TABLE-SPLIT", "表格跨页", "跨页表格缺重复表头", {"default": Severity.WARN}),
+        (
+            "PDF/TABLE-SPLIT",
+            "表格跨页",
+            "版面级：在 PDF 里识别跨页的表格并核对续页表头。结构层面的同一条检查（首行有没有设 "
+            "tblHeader）在产物级，规则 ID 是 DOCX/TABLE-HEADER",
+            {"default": Severity.WARN},
+        ),
         ("PDF/EQUATION-SPLIT", "公式被分页拆开", {"default": Severity.WARN}),
         ("PDF/OUT-OF-MARGIN", "内容越界", "文字/图越出版心", {}),
         ("PDF/FONT-NOT-EMBEDDED", "字体未嵌入", "PDF 中存在未嵌入字体", {}),
         (
             "PDF/FONT-UNEXPECTED",
             "字体回退",
-            "PDF 实际使用字体不在期望字体集合内（缺字体回退）",
-            {"layer": "profile"},
+            "PDF 实际使用字体不在期望字体集合内（缺字体回退）。期望集合 = 项目模板的字体（styles.xml "
+            "的 w:rFonts 与经主题引用的西文字体）+ profile 的 layout.math.font + 本规则的 params.extra_fonts；"
+            "模板读不到字体时不判。params: extra_fonts = 额外允许的字体名列表",
+            {"layer": "profile", "params": {"extra_fonts": []}},
         ),
         ("PDF/PAGE-COUNT", "页数", "记录页数（不设固定页数硬指标）", {"default": Severity.INFO}),
         (
@@ -791,6 +810,7 @@ ACTIVE_NOW = {
     "DOCX/SECTION-NUMBERING",
     "DOCX/SOFT-RETURN",
     "DOCX/TABLE-BORDER",
+    "DOCX/TABLE-HEADER",
     "DOCX/TEXT-SUBSCRIPT",
     "DOCX/TOC-FIELD",
     "DOCX/TRACKED-CHANGES",
@@ -800,7 +820,6 @@ ACTIVE_NOW = {
     "PDF/NOT-VERIFIED",
     "PDF/ORPHAN-HEADING",
     "PDF/PAGE-COUNT",
-    "PDF/TABLE-SPLIT",
     # 阶段 3 机械性 TEXT 规则（来源：阶段 0 E15 旧实现 clean_spaces()）
     "TEXT/CAPTION-SPACING",
     "TEXT/DASH",

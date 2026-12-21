@@ -20,7 +20,10 @@ from helpers import _run, init_project
 
 def _fake_pdf(path: Path) -> None:
     """写一个一页、带文字的合法 PDF。用 pypdf（核心依赖）——不手拼 PDF 语法、不装新东西。
-    页面必须有文字，否则会被 verify 如实报成 PDF/BLANK-PAGE。"""
+    页面必须有文字，否则会被 verify 如实报成 PDF/BLANK-PAGE；字体要用项目模板声明过的
+    （基准模板的西文字体 Times New Roman），否则会被如实报成 PDF/FONT-UNEXPECTED。
+    字体名带 6 个大写字母加号的子集前缀——真实渲染器导出 PDF 时都这么写（只嵌用到的字形）；
+    不带前缀的 /TimesNewRomanPSMT 会被 pdfium 当成标准字体改名叫 Times-Roman。"""
     from pypdf import PdfWriter
     from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject
 
@@ -30,7 +33,7 @@ def _fake_pdf(path: Path) -> None:
         {
             NameObject("/Type"): NameObject("/Font"),
             NameObject("/Subtype"): NameObject("/Type1"),
-            NameObject("/BaseFont"): NameObject("/Helvetica"),
+            NameObject("/BaseFont"): NameObject("/ABCDEF+TimesNewRomanPSMT"),
         }
     )
     page[NameObject("/Resources")] = DictionaryObject(
@@ -248,7 +251,11 @@ def test_failed_render_with_stale_pdf_is_not_reported_as_verified(
     assert "后端 libreoffice" not in out, out  # 不得把旧 PDF 标成用户要求的后端
     assert "未找到 LibreOffice" in out, out  # 带上真实原因
     assert "PDF/NOT-VERIFIED" in out, out
-    assert code == 0  # 没要求 pdf 级：不算失败，但已明确标注未验证
+    # 要了 --pdf 而没出 PDF：与 build --pdf 同一条诊断、同样退出 1。
+    # 以前只记一条 warn、退出 0——"要了 PDF 而没出"在 verify 里居然算通过（cli.md §15 旧第 1 条）。
+    assert code == 1, out
+    failed = [ln for ln in out.splitlines() if "BUILD/PDF-FAILED" in ln]
+    assert len(failed) == 1 and "[error]" in failed[0] and "未找到 LibreOffice" in failed[0], out
 
     # 要求了就必须失败——以前这三种都退出 0
     assert _run([*base, "--levels", "pdf", "--require", "pdf"]) == 1

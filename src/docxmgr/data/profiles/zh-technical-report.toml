@@ -231,6 +231,13 @@ level = "info"
 [rules."XREF/LITERAL-REF"]
 level = "warn"
 
+# ---- PDF 级字体回退检查（PDF/FONT-UNEXPECTED）----
+# 期望集合取自项目模板（基准模板的宋体 / 黑体 / 楷体 / Times New Roman 等）。渲染器导出 PDF 时，
+# 中文名的字体写成英文名（宋体 → SimSun、黑体 → SimHei、楷体 → KaiTi），模板里只有中文名；
+# 同一款字体的另一个名字在这里补上。模板用了别的中文名字体（如仿宋）时，项目照此在自己的 profile 里补。
+[rules."PDF/FONT-UNEXPECTED".params]
+extra_fonts = ["SimSun", "SimHei", "KaiTi"]
+
 # ---- 文字规则参数（TEAM 类惯例，可覆盖）----
 [text]
 units = ["r/min", "r/s", "ms", "mm", "cm", "dm", "km", "nm", "kg", "mg", "g", "t", "kJ", "MJ", "kJ/kg", "kW", "W", "MW", "kWh", "MPa", "kPa", "Pa", "bar", "min", "h", "d", "rad", "rad/s", "mol", "s", "m", "m/s", "m/s²", "K", "Hz", "kHz", "MHz", "GHz", "V", "mV", "kV", "mA", "A", "Ω", "L", "mL", "N", "kN", "N·m", "N·m/rad", "J", "°C", "℃", "lx", "dB", "px", "pt", "mm/s", "mm/min", "°C"]

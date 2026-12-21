@@ -2279,50 +2279,34 @@ uv run docxmgr schema export -o schemas
 uv run docxmgr schema export --only document
 ```
 
-## 15. 已知限制（2026-12-20 对账）
+## 15. 已知限制（2026-12-21 阶段 7 复核）
 
-与 ADR 对照时尚未落地、或行为容易误解的地方；上文对应位置都有说明，这里集中列出：
+与 ADR 对照时尚未落地、或行为容易误解的地方；上文对应位置都有说明，这里集中列出。
+2026-12-20 登记的 `verify` 十条缺陷里，**七条已修**（证据：`tests/test_verify_cli_defects.py`、
+`tests/test_verify_pdf_rules.py`、`tests/test_verify_styles.py`，以及 2026-12-21 在 main 上的实测，
+见 `docs/work-log.md`），本节只保留仍然成立的。
 
-- **`build` 失败不等于产物没写。** 渲染有 error 时 DOCX 照样替换旧文件；`--pdf` 失败时旧 PDF
-  不删。一律以退出码为准（第 10 节）。
+- **`build` 失败不等于产物没写。** 渲染有 error 时默认**不写**产物、上一次的保持不动（退出 1）；
+  加 `--keep-going` 才强制写出。`--pdf` 失败时旧 PDF 不删。一律以退出码为准（第 10 节）。
 - **环境缺失不都是退出码 4。** 缺公式后端（`MATH/NO-BACKEND`）、缺 SVG 转换器
   （`ASSET/CONVERTER-MISSING`）、`--pdf` 没有渲染后端，目前分别是 error 级诊断与"PDF 未生成"，
-  退出 1；只有文件不存在或打不开才是 4。`verify --build --pdf` 没有 PDF 后端时更宽（退出 0，
-  见下）。
+  退出 1；只有文件不存在或打不开才是 4。`verify --build --pdf` 没有 PDF 后端时**同样退出 1**
+  （2026-12-21 实测：把 LibreOffice 路径指向不存在的文件 → 退出 1、2 error；以前是退出 0）。
 - **`lint` 的两个小地方。** `--fix` 真修后报告的是**剩余**诊断，不是修前的清单（第 9 节）；
   `TEXT/NUMBER-GROUPING` 的"标准号不报"只对紧跟在字母或符号后面的数字成立，写成
   `GB/T 12345` 这种带空格的标准号仍会被报，需要时在项目里把这条规则降级或关掉。
 - **交付 `.docx` 前要刷新目录。** `.docx` 里的目录是有意保留的占位域（11.6）：交付前在 Word 里
   Ctrl+A → F9 并保存；只交付 PDF 则不需要（Word 后端导出时已刷新）。LibreOffice 后端导出的
   PDF 里目录**也是**占位，只能当版式预览。
-- **`verify` 的缺陷与边界**（11.3、11.4 有上下文）。头一条关乎"报告可信"，用 `verify` 当
-  交付门槛前先看：
-  1. **`--build --pdf` 没有 PDF 后端时退出 0**（`build --pdf` 是 1）：pdf 级进未验证项、带一条
-     `PDF/NOT-VERIFIED` warn，仅此而已；要挡住流程得加 `--require pdf` 或 `--strict`。
-  2. `--build --pdf` 不把 pdf 级加进 `--levels`，与 `--pdf` 的帮助文字不符。
-  3. `--build` 没有配置闸门：项目配置有 error 时照样重建并覆盖 `build/` 里的 DOCX
-     （`build` 默认拒绝）。
-  4. `--require` 的级别名在检查全部跑完之后才校验（`--levels` 是立即退出）。
-  5. `DOCX/TOC-FIELD` 的提示"PDF 已由后端刷新"只对 Word 后端成立；LibreOffice 后端、甚至
-     没出 PDF 时也这么写。
-  6. 规则登记与实现不一致：`DOCX/SECTION-NUMBERING` 标 active 但没有代码触发；
-     `PDF/TABLE-SPLIT` 实际在 docx 级检查（看 DOCX 里首行有没有设"重复表头"），不在 pdf 级；
-     `PDF/ORPHAN-HEADING` 在两份内置 profile 下永不触发（标题清单取自角色的 `label`，而角色
-     没有这个键）。
-  7. 版面级实际有效的只有页数记录、空白页、字体回退三项，`PDF/CAPTION-SEPARATED`、
-      `PDF/EQUATION-SPLIT`、`PDF/OUT-OF-MARGIN`、`PDF/FONT-NOT-EMBEDDED` 仍是 planned；字体
-      回退的期望集合除 profile 外还写死了 12 种常见字体（宋体、黑体、楷体、等线、微软雅黑、
-      Times New Roman、Calibri、Calibri Light、Cambria Math、SimSun、SimHei、KaiTi），回退到
-      这些字体不会报。
-  8. 产物级的逐段规则只看正文顶层段落与表格（页眉页脚、表格单元格内的段落、嵌套表格不在
-      内）；并且靠写死的样式 ID（`BodyText`、`FigureCaption`…，即内置基准模板样式名去掉空格）
-      识别段落，而不是按 profile `[styles]` 的映射——换了样式名的自定义模板上这部分检查会
-      静默跳过（据代码，未实跑）。
-  9. 位置坐标的精度不一：段落、表格、目录域精确到 xpath；公式数、SVG 对账、页码域、纸张、
-      外部关系这类文档级检查只给到部件（`docx:word/document.xml`）；字体回退固定报第 1 页
-      （`pdf:page1`），即使回退的字体出现在别的页。
-  10. 耗时行括号里的"共"是五段相加，不是墙钟时间；加载项目、解释器启动等开销不在任何一段里
-      （第 10 节"耗时"）。
+- **`verify` 仍然成立的边界**（11.3、11.4 有上下文）：
+  1. 版面级实际有效的只有页数记录、空白页、孤标题、字体回退四项；`PDF/CAPTION-SEPARATED`、
+     `PDF/EQUATION-SPLIT`、`PDF/OUT-OF-MARGIN`、`PDF/FONT-NOT-EMBEDDED`、`PDF/TABLE-SPLIT`
+     仍是 planned（阶段 7 待做）。
+  2. 位置坐标的精度不一：段落、表格、目录域精确到 xpath；公式数、SVG 对账、页码域、纸张、
+     外部关系这类文档级检查只给到部件（`docx:word/document.xml`）；孤标题与字体回退报的是
+     发现它的那一页的页号。
+  3. 耗时行括号里的"共"是五段相加，不是墙钟时间；加载项目、解释器启动等开销不在任何一段里
+     （第 10 节"耗时"）。
 - **ADR 里规划、只落地一部分的：** ADR 005 的构建元数据——`build --pdf` 现在写
   `build/<id>.build.json`，但只记后端、页数、两个产物的 sha256 与五段耗时（`timings_ms`），ADR
   列的工具 / Python / 平台版本、模板 sha256、profile 版本、源码 git 状态都还没有；各阶段计时
@@ -2424,4 +2408,3 @@ BUILD/PDF-FAILED: 要求了 --pdf 但 PDF 未生成：PDF 渲染（无可用渲�
 ```
 
 DOCX 仍写出（PDF 失败不连累 DOCX）。可选依赖：`docx-manager[svg]`（resvg-py）、`[pdf]`（pypdfium2）、`[word]`（pywin32，仅 Windows）；仓库开发环境对应 `uv sync --extra svg|pdf|word`。
-
