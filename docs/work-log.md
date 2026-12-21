@@ -1042,7 +1042,7 @@ API：`resvg_py.svg_to_bytes(svg_string=…, width=1200, background=None, skip_s
 | Word | 桌面版 16.0，COM 可用（`New-Object -ComObject Word.Application` 成功） |
 | LibreOffice | `C:\Program Files\LibreOffice\program\soffice.exe` 存在 |
 | pandoc | 3.9.0.2（winget 安装；仅作可选外部后端，不作硬依赖） |
-| git / gh | git 2.55；用户 lscatfish <196588320+lscatfish@users.noreply.github.com>；gh 已登录 lscatfish（**不推送**，H3） |
+| git / gh | git 2.55；用户身份取本机 git 配置（邮箱不入库）；gh 已登录仓库所有者账号（推送规则见 AGENTS H3） |
 
 **DigitalTwin 只读勘察（关键发现，入口层）**
 
