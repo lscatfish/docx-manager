@@ -17,7 +17,8 @@ Markdown 是唯一正文主稿；DOCX/PDF 是构建产物与审阅快照。
 |---|------|------|
 | H1 | **只写 `D:\code\docx-manager`** | 可以读工作区外的任何文件，可以在工作区内装工具/建 venv；**绝不**写工作区外（含 DigitalTwin、用户全局配置、全局 pip）。临时文件也只能放工作区 `.scratch/`（已 gitignore）。 |
 | H2 | **DigitalTwin 只读** | `D:/code/DigitalTwin` 仅作参考。不运行其会原地改文件的脚本；`tools/report/build/report_source.py` 有未提交本地改动，绝不覆盖。 |
-| H3 | **远端 = `lscatfish/docx-manager`，用户已将其设为 PUBLIC（2026-12-21 17:5x 通知"这个仓库已经变成了一个开源仓库"）**；**计划一律开成 issue、通过 issue 管理** | 用户操作前它是 private、由我 `gh repo create --private` 建。可见性由用户改，**代理不得自行改回或再改**。已公开内容的处置见 Q38（`work-log.md` 旧版本里有邮箱、`docs/stage-0|5|6` 有比赛通知摘录与私有路径）：当前版本已去掉邮箱；**git 历史不改写**（force-push / filter-repo 要用户点头）。不 `--force`。每次开工：`gh issue list` 认领 → 在 issue 下评论进展 → 完成 PR 合入后关闭；issue 与评论用中文。 |
+| H3 | **远端 = `lscatfish/docx-manager`，用户已将其设为 PUBLIC（2026-12-21 17:5x 通知"这个仓库已经变成了一个开源仓库"）**；**计划一律开成 issue、通过 issue 管理** | 用户操作前它是 private、由我 `gh repo create --private` 建。可见性由用户改，**代理不得自行改回或再改**。已公开内容的处置见 Q38（`work-log.md` 旧版本里有邮箱、`docs/stage-0|5|6` 有比赛通知摘录与私有路径）：当前版本已去掉邮箱；**git 历史不改写**（force-push / filter-repo 要用户点头）。不 `--force`（**唯一例外**：用户 2026-12-21 明示"消除需要强制推送"，为清除个人信息做过一次带 lease 的强推，已完成；之后不得再强推）。每次开工：`gh issue list` 认领 → 在 issue 下评论进展 → 完成 PR 合入后关闭；issue 与评论用中文。 |
+| H18 | **提交身份用 GitHub noreply 地址，不得再出现个人信息**（用户 2026-12-21："git 历史里面不能有个人信息"） | 本仓库内提交一律 `git -c user.name=lscatfish -c user.email=196588320+lscatfish@users.noreply.github.com commit …`（本机全局配置仍是旧邮箱，H4 不许改全局；可在这一个仓库里 `git config user.name/user.email` 设本地值）。文档、测试、转录里**不得写入**真实邮箱、本机用户目录（`C:\Users\<名>`）、实名；实跑转录里的临时路径写成 `%TEMP%`。`tests/test_fixtures_meta.py` 的守门范围含这些模式。 |
 | H4 | **不装全局依赖、不迁历史** | 全部依赖走 uv 项目环境（`.venv`）。不 `uv tool install`、不 `pip install --user`。 |
 | H5 | **私有内容不入通用包** | 比赛附件、队伍资料、私有图像路径、SVG 白名单、报告正文、数据、字体文件、旧稿、官方模板 .docx —— 一律不复制进 `src/`、`tests/`、`examples/`。通用包只含合成内容。 |
 | H6 | **核心包不认识具体项目** | 不 import DigitalTwin、不硬编码 Materials/比赛/个人/固定章节/图号/Windows/Office/私有 LFS 地址。一切经项目清单与 profile 配置。 |
