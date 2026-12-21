@@ -5,6 +5,36 @@
 
 ---
 
+## 2026-12-21 17:45 — 三条线全部合入 main；云端 CI 第一次绿
+
+**main = `89f1624`**（已推送）。测试 **283 → 499 passed**（+216），ruff（`target-version = "py311"`）干净，格式齐。
+
+| 线 | 分支提交 | 合入 main | 合并时手解的冲突 |
+|---|---|---|---|
+| 验收 | `75cb31f` | `ba04e8c` | 无（`assets.py` 两处不同地方，自动合并） |
+| 可用性 | `32482dd` `da3212f` `29c9454` + `66a83e6`（CI / CHANGELOG，集成者代提交） | `cc0a44e` | `assets.py` 的 `except`：验收线加了主题字体、可用性线加了括号 → 两者都留 |
+| 属性语法 | `4c8c7a2`（集成者代提交，含 20 个文件） | `89f1624` | `render/document.py` 一行 import：两边各要的名字都留 |
+
+**云端 CI**（`gh run`，私有仓库托管 runner）：`cc0a44e` **success**——
+`tests (windows-latest / 3.14)`、`(ubuntu-latest / 3.14)`、`(ubuntu-latest / 3.11)` 三条腿都是 **339 passed, 2 skipped**；
+`Word 渲染 CI` 按设计 skip（没有设 `WORD_RENDER_RUNNER`）。之前三次（`76a2513` / `a495dd7` / `6857fed`）全红是 `import winreg`。
+**这是"别人拉仓库 + uv sync 就能用"的实证**（H17）。`89f1624` 的运行在推送后触发，结果待核。
+
+**合入时处理的杂事**：① 可用性线的 Q34 / Q35 与 main 上我用的 Q34（扩展交付形态）**撞号**，顺延为 Q36 / Q37，
+CHANGELOG / README / open-questions 共 5 处引用一并改；② 三条线的 `AGENTS.md`、`cli.md` 自动合并后逐行核对过
+（H17 在、Python 行在、"文档随包"已换成"文档对拉仓库的人好用"）。
+
+**本段又摔的**：① 同时给 `workdir` 又用相对路径 → `git -C .scratch/wt-use` 叠成不存在的目录；② 算 `..` 层数多数一层，
+输出写到 `D:\code\.scratch`（不存在）——测试其实跑了但没留证据；③ `$env:PYTHONUTF8='1"` 多了个引号，**整条 PowerShell 命令
+一个字都没跑**，无输出 rc=1——幸好先查了状态（HEAD 没动、无进行中的合并）才重做。**规则**：pwsh 命令无输出且 rc≠0 时，
+先 `git rev-parse HEAD` + `git status` + 查 `.git\MERGE_HEAD`，确认什么都没发生再重来；长命令别和环境变量赋值挤在一行。
+
+**还没做的（按任务树）**：a2 变体渲染、a3 文档、b1–b3 表格、c1–c3 扩展、d2 版面规则、e3 文档、e4 LibreOffice、
+e6 公式后端、f1–f3 收尾。**子代理的三条线都没有收尾汇报**（限流），a1 的"逐条完成度"未经它确认——我只核了
+规则登记 7 条齐全、441 → 499 合跑全绿；标 done 前要抽查它的测试有没有检验力。
+
+---
+
 ## 2026-12-21 17:3x — 额度恢复；三个子代理都死于限流（429），集成者接手收尾
 
 **现状核对**（`git worktree list` + 在各 worktree 里实跑整套）：三条线的工作**都在磁盘上没丢**。
