@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import os
 import shutil
-import winreg
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -32,18 +32,23 @@ def find_xsl() -> Path | None:
     if env:
         candidates.append(Path(env))
     # 注册表 App Paths\WINWORD.EXE → 同目录 ../Office16/MML2OMML.XSL
-    for key in (
-        r"HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\Winword.exe",
-        r"HKLM\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\App Paths\Winword.exe",
-    ):
-        try:
-            with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, key.split("\\", 1)[1]) as k:
-                exe = Path(winreg.QueryValue(k, None))
-                if exe.exists():
-                    for up in (exe.parent, exe.parent.parent):
-                        candidates.append(up / "MML2OMML.XSL")
-        except OSError:
-            pass
+    # winreg 是 Windows 专属模块：必须延迟导入。以前写在模块顶层，Linux / macOS 上
+    # `import docxmgr.cli` 直接 ModuleNotFoundError——装得上、用不了。
+    if sys.platform == "win32":
+        import winreg
+
+        for key in (
+            r"HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\Winword.exe",
+            r"HKLM\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\App Paths\Winword.exe",
+        ):
+            try:
+                with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, key.split("\\", 1)[1]) as k:
+                    exe = Path(winreg.QueryValue(k, None))
+                    if exe.exists():
+                        for up in (exe.parent, exe.parent.parent):
+                            candidates.append(up / "MML2OMML.XSL")
+            except OSError:
+                pass
     for base in (
         Path(os.environ.get("ProgramFiles", r"C:\Program Files")) / "Microsoft Office",  # noqa: SIM112
         Path(os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)")) / "Microsoft Office",  # noqa: SIM112
@@ -56,22 +61,43 @@ def find_xsl() -> Path | None:
     return None
 
 
+NO_XSL_MESSAGE = (
+    "公式转换依赖 Microsoft Office 自带的 MML2OMML.XSL（许可原因不随本包分发），本机没有找到。"
+    "在装有 Office 的机器上构建；或把该文件复制过来（通常在 Office 安装目录的 root\\Office16\\ 下），"
+    "再设置环境变量 DOCXMGR_MML2OMML_XSL 指向它。"
+)
+
+
 class MathConverter:
-    """线程内缓存 XSLT；一个实例对应一个 XSL。"""
+    """线程内缓存 XSLT；一个实例对应一个 XSL。
+
+    惰性：构造时不找 XSL、不读盘、不失败——查找与解析推迟到第一次真正转换公式。
+    所以没有公式的文档在没装 Office 的机器上照样能构建；有公式而找不到 XSL 时，
+    第一次转换才抛 ``MathBackendError``。显式传入 ``xsl`` 则固定用它。
+    """
 
     def __init__(self, xsl: Path | None = None) -> None:
-        xsl = xsl or find_xsl()
-        if xsl is None:
-            raise MathBackendError(
-                "未找到 Office 的 MML2OMML.XSL。请安装 Microsoft Office（含 Word），"
-                "或设置环境变量 DOCXMGR_MML2OMML_XSL 指向该文件。"
-            )
-        self.xsl = xsl
-        self._transform = etree.XSLT(etree.parse(str(xsl)))
+        self.xsl: Path | None = xsl  # None：还没查找，第一次转换时再找
+        self._transform: etree.XSLT | None = None
+        self._searched = xsl is not None
 
     @staticmethod
     def available() -> bool:
         return find_xsl() is not None
+
+    def _xslt(self) -> etree.XSLT:
+        if self._transform is None:
+            if not self._searched:
+                self.xsl = find_xsl()
+                self._searched = True
+            if self.xsl is None:
+                raise MathBackendError(NO_XSL_MESSAGE)
+            try:
+                self._transform = etree.XSLT(etree.parse(str(self.xsl)))
+            except (OSError, etree.LxmlError) as exc:
+                # 文件不存在 / 不是合法 XSL：说清是哪个文件，而不是让 lxml 的异常往下冒
+                raise MathBackendError(f"公式后端的 XSL 不可用（{self.xsl}）：{exc}") from exc
+        return self._transform
 
     def latex_to_mathml(self, latex: str) -> etree._Element:
         from latex2mathml.converter import convert
@@ -81,7 +107,7 @@ class MathConverter:
     def latex_to_omml(self, latex: str) -> etree._Element:
         """返回 ``<m:oMath>`` 元素（可直接 append 到 w:p）。"""
         mml = self.latex_to_mathml(latex)
-        out = self._transform(mml).getroot()
+        out = self._xslt()(mml).getroot()
         # XSL 输出可能是 m:oMath 或 m:oMathPara；统一取 oMath
         if etree.QName(out).localname == "oMathPara":
             out = out.find("{http://schemas.openxmlformats.org/officeDocument/2006/math}oMath")

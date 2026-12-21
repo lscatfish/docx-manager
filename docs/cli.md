@@ -1090,8 +1090,9 @@ docxmgr build [--pdf] [--backend {word,libreoffice,auto}] [-o OUTPUT] [--strict]
   渲染失败时不写，旧 PDF 也原样保留。
 - **可选依赖。** SVG 图需要 `resvg-py`（`uv sync --extra svg`）生成 PNG 后备，公式需要 Office
   自带的 `MML2OMML.XSL`（找到的途径：环境变量 `DOCXMGR_MML2OMML_XSL` → 注册表里的 Word 安装
-  位置 → `Program Files` 下的 Office 目录）。缺了分别报 `ASSET/CONVERTER-MISSING`、
-  `MATH/NO-BACKEND`，都是 error 级诊断，所以退出 1 而不是 4。
+  位置 → `Program Files` 下的 Office 目录）。只有文档里真有公式才会去找它——**没有公式的文档
+  在没装 Office 的机器上照样能构建**。缺了分别报 `ASSET/CONVERTER-MISSING`、`MATH/NO-BACKEND`
+  （每个公式一条、带位置，另有一条环境级的写明怎么修），都是 error 级诊断，所以退出 1 而不是 4。
 
 **耗时。** 加全局选项 `--debug` 时，`build` 在"已生成 …"后多打一行，把这次构建拆成五段分别
 计时（单位毫秒）：

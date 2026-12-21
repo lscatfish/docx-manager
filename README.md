@@ -50,10 +50,15 @@ uv run docxmgr review export      # 登记审阅基线；import 归档来稿、c
 ## 开发
 
 ```bash
-uv run pytest -q          # 283 passed（另 4 条需要 Word，-m word）
+uv run pytest             # 289 passed（另 4 条需要 Word，默认 deselected）
 uv run ruff check . && uv run ruff format --check .
 ```
 
-- 另有 4 个 `word` 标记的真实渲染测试需桌面版 Word（`uv run pytest -q -m word`），默认不跑。
+- 用 `uv run pytest`，不要再加 `-q`：`pyproject.toml` 的 addopts 已经是 `-q -ra`，叠成 `-qq` 就不打印"N passed"汇总行和 skip 名单了。
+- 测试与 Office：`tests/conftest.py` 只在本机找不到 `MML2OMML.XSL` 时把公式转换换成桩（报告头会写"公式后端：桩"）；
+  `office` 标记的用例（在子进程里跑真实 CLI）在这类环境 skip。装了 Office 的机器上全部走真实转换。
+- 另有 4 个 `word` 标记的真实渲染测试需桌面版 Word（`uv run pytest -m word`），默认不跑。
+- 持续集成：`.github/workflows/ci.yml`（ubuntu × Python 3.11 / 3.14 + windows × 3.14）。GitHub 托管 runner 上没有 Office / Word，
+  所以那里是"桩 + skip"；真实公式转换与 Word 版面要在装了 Office 的机器上验证（见 `docs/open-questions.md` Q34）。
 - 许可证：暂为私有（见 `docs/open-questions.md` Q08）。
 - 本仓库不含任何比赛/队伍/私有工程内容；`docs/stage-0/` 的勘察档案公开发布前需脱敏。

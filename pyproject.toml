@@ -95,6 +95,7 @@ pythonpath = ["."]
 markers = [
   "word: 需要 Windows 桌面版 Word（COM）；不在普通 CI 运行",
   "libreoffice: 需要 LibreOffice headless",
+  "office: 需要桌面版 Microsoft Office 的 MML2OMML.XSL（真实公式转换）或在子进程里跑真实 CLI；没有 Office 的环境 skip（见 tests/conftest.py）",
   "slow: 较慢的测试",
 ]
 filterwarnings = ["error"]
