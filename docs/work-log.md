@@ -5,6 +5,50 @@
 
 ---
 
+## 2026-12-21 13:15 — 回答"当前这个东西的问题在哪"前逐项核实（只测未改代码）
+
+用户问：同一段混用字体/行距、模板要独立于 Python、要有扩展接口、使用说明、整篇格式描述 + 局部例外、
+表内图 / 表内表。回答前对代码 + 实跑核实，结论在对话里；这里只留证据，防压缩后丢。
+
+**探针项目**：`docxmgr init .scratch/probe`，改 `body/01_overview.md`；脚本 `.scratch/probe_dump.py`；
+输出 `.scratch/probe_out.txt`（非法写法全放）、`probe_out2.txt`（只留两种"自然写法"，出了产物）、
+`probe_out3.txt`（标题 / 图属性）。
+
+- **静默进产物的两种写法**（违反 markdown-spec §0"未知内容会报错而不是静默降级"与 brief.md:67）：
+  段末 `这一段想换行距。 {style=compact}`、span 写法 `[楷体文字]{.kai}` —— lint **rc=0**，
+  DOCX 里是**字面文字**（`probe_out2.txt:24-25`）。根因：`parser.py:80` 的 `MD/UNKNOWN-EXTENSION`
+  只匹配**整行**的 `{…}`；`_attach_trailing_attrs`（`parser.py:217`）只处理前一个 token 是图片的情形。
+- 标题 `## x {#sec:h2 .unnumbered}`：ID 不被识别（`HEADING_ID_RE` 只认 `{#id}`），lint 只因正文
+  引用它才报 `XREF/UNRESOLVED`，**没有一条诊断指出属性写法不合法**（`probe_out3.txt:2`）。
+- 图上的未知属性 `float=right`：静默丢弃（代码阅读：`_figure` 只读 id / width / height，`parser.py:446`；
+  未在产物上观察，因为构建被上一条挡住）。
+- 该报的都报了：独占一行 `{: style="Compact"}` → `MD/UNKNOWN-EXTENSION`；行内 `<span>` → `MD/RAW-HTML`；
+  单元格放图 → `MD/INLINE-IMAGE` + `STRUCT/IMAGE-IN-TABLE`；HTML `<table>` → `MD/RAW-HTML`
+  （`probe_out.txt:5-11`）。
+- 顺手看到的：① build 阶段行内 Raw 的诊断是 `<no location>`（lint 有位置；`blocks.py:354` 传了空 `Location()`）；
+  ② `init` 的 `front/abstract.md` 不是 `.tmpl`，示例文字里的 `{{title}}` 原样进了 DOCX（`probe_out2.txt:16`；
+  `init.py:98` 只替换 `.tmpl`）；③ `blocks.py:315` 还留着 `add_field(...) if False else …` 死代码。
+
+**能力现状（代码核实，不是凭记忆）**：
+- 文档模型只有段落级语义：`md/model.py` 的 `Para` 仅 `children`，行内节点只有 Text / Emph / Code /
+  Math / XRef / Cite / Link / SoftBreak / LineBreak / Raw —— **没有段落属性、没有行内字体/字号**。
+- 渲染时格式全经命名样式（`blocks.py:159` `ctx.style(style_key)`）；同一段内会变的只有粗体、斜体、
+  行内代码（Consolas 直接写 rFonts）、上标引用（Citation 字符样式）、超链接、公式。
+- 表格单元格只有行内节点：**无嵌套表、无表内图、无合并单元格**（`model.py:143-152`）。
+- 模板独立于代码：`template.toml`（`template/spec.py`：页面、默认字体、页眉页脚、`[[styles]]`、`[[numbering]]`）
+  → `template build`；或 `template measure` 参考文档出草稿；或清单 `[template] path` 直接指向任意含齐
+  样式的 .docx（`template check` 核对）。
+- **没有插件 / entry point**：`pyproject.toml` 只有 `docxmgr` 脚本；ADR 000 把"profile 附 Python 插件"
+  列为不做（任务书 brief.md:40"第一版用声明式配置即可，不做插件市场"）。
+- profile `[styles]` 的语义键是**固定的一张表**（约 30 个），Markdown 里没有任何语法选键 —— 局部格式
+  做不了的根因在这。
+- verify 的逐段规则靠写死的内置样式 ID 识别段落（`verify.py:217-223`；cli.md §15 第 8 条已登记，未实跑）。
+
+**下一步**：方向要用户拍板（命名段落变体 / 块属性白名单 / 单元格块内容 / 扩展接口），见对话。
+"静默进产物"无论方向如何都该修，**未修**（用户要求"先汇报"）。
+
+---
+
 ## 2026-12-21 06:05 — 阶段 6 完成（tag `stage-6` → `5dc32d4`）
 
 `5d8e6f1` work-log（05:15）→ `4cd7e7e` 题注书签 / 图组并排 → `640ca40` 阶段报告 → `fa88aab` TEXT/DASH 误报 →
