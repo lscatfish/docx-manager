@@ -78,7 +78,7 @@ def _fmt(pattern: str, **kw) -> str:
     """``{ch}.{n}`` 模板；缺键时保留原样以便诊断看到。"""
     try:
         return pattern.format(**kw)
-    except KeyError, IndexError:
+    except (KeyError, IndexError):
         return pattern
 
 
@@ -374,5 +374,5 @@ def xref_text(target: Target, sub: str | None, xref_cfg: dict) -> str:
         label = target.label
     try:
         return pat.format(num=num, label=label)
-    except KeyError, IndexError:
+    except (KeyError, IndexError):
         return pat

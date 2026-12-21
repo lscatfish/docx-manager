@@ -5,6 +5,69 @@
 
 ---
 
+## 2026-12-21 17:3x — 额度恢复；三个子代理都死于限流（429），集成者接手收尾
+
+**现状核对**（`git worktree list` + 在各 worktree 里实跑整套）：三条线的工作**都在磁盘上没丢**。
+| 线 | 分支状态 | 实跑（在各自 worktree） | 处理 |
+|---|---|---|---|
+| 验收 `feat/verify` | 全是未提交的工作区修改 | 334 passed，ruff 干净 | 已代为提交 `75cb31f`，合入 main `ba04e8c`（合后 335 passed） |
+| 属性解析 `feat/attrs-parser` | 全是未提交（+ `attrs.py` 465 行、`test_attrs.py` 1235 行未跟踪） | **441 passed**，ruff 干净 | 下一步合入（会与验收线在 `rules_builtin.py` 上冲突，要手解） |
+| 可用性 `feat/usability` | 3 个已提交（`32482dd` / `da3212f` / `29c9454`），`ci.yml` 与 CHANGELOG 未提交 | 288 passed，**1 failed**（就是下面那个缓存缺陷） | 下一步合入 |
+
+**途中抓到并修掉一个产品缺陷**（`641080b`，在 main）：`assets._lfs_patterns` 的缓存键是 `(路径, 大小, mtime_ns)`，
+同一份 `.gitattributes` 被原地改写成**大小相同、内容相反**的版本时，Windows 上两次写入可落在同一时间戳刻度，
+键全同 → 返回上一版的解析 → "该不该 `git lfs pull`"给出**相反建议**。复现 6000 次里 1436 次错答。
+这是"整套测试偶尔红一两条、单跑又绿"的真原因（我一开始错怪了自己的测量脚本）。修法：键带内容
+（`(路径, 文本)`，缓存条目 3935 → 2）；回归测试 `test_lfs_patterns_cache_does_not_confuse_equal_size_rewrites`
+反向验证：撤掉修复 150/300 次相反、修复后 0。
+
+**验收线没写文档**（它死在写文档之前）：`cli.md` §15 还写着已经修好的缺陷。我在 main 上**实测**后改写——
+`verify --build --pdf` 无后端 → 退出 1（原 0）；`--require` 级别名拼错 → 立刻退出 3；配置有 error →
+`verify --build` 退出 3、`build` 退出 3 不重建；`build` 有渲染 error → 退出 1 且**产物哈希一字节不变**，
+`--keep-going` 才写出。`rules_builtin` 的三处登记不一致也修了（`SECTION-NUMBERING` 有触发、`PDF/TABLE-SPLIT`
+改回 planned 并改名 `DOCX/TABLE-HEADER`、孤标题能触发）。**没做到的**：四个版面级规则仍是 planned（任务 d2，未开始）。
+
+**本段摔的（都已纠正）**：① `apply_patch` 改只差缩进的相似行又摔一次——删了 `try:` 却留下 `except`，
+语法错误，ruff 一把抓出；② 探针把产物名当成目录名，四行全是"(不存在)"，差点当成证据；③ 反向验证脚本
+用"输出里有 passed 字样"判断，`-q` 下通过的摘要只有进度条；④ 我往 §15 写了一句没实测的话（build 失败是否覆盖
+产物），实测后才敢留。**规则**：写进文档的每一句行为描述，先在 main 上跑一遍；探针的"不存在/为空"要先怀疑
+探针自己。
+
+---
+
+## 2026-12-21 14:15 — 用户定分发方式：不打包发布，拉仓库 + `uv sync`
+
+**用户原话**："不用搞那个 package 的东西，那个不好，就保持现在这个样子就行了，别人拉下来直接 uv sync 就完成了。"
+→ AGENTS 新增 **H17**：不发 PyPI、不写发布工作流、许可证不动（Proprietary）；`uv build` 与"wheel 只含 `docxmgr/`"照旧。
+受影响并已调整：Q32 自决；`e2-ci` 里的"发布工作流骨架"取消（已通知 s7-usability）；`e3-docs-ship` 改范围——
+不再把文档塞进 wheel，改为"文档对拉仓库的人好用"；ADR 011 加第二种扩展来源（项目目录里的 `.py` 模块，清单显式启用），
+不再要求打包（Q34，用户可否决）。
+
+---
+
+## 2026-12-21 14:03 — 第一波中途发现（可用性线 s7-usability 汇报 + 云端核对）
+
+- **Python 下限定为 3.11**：3.11 / 3.12 / 3.13 / 3.14 各自独立 venv 实测都是 283 passed（junit 交叉核对）；3.10 做不了
+  （`enum.StrEnum`、`tomllib` 是 3.11 才有）。3.14 专属的 `except A, B:` 共 **6 处**（我之前只数到 5 处——
+  grep 模式只匹配两个类型的写法，漏了 `assets.py:141` 的四类型），由 ruff 在 `target-version = "py311"` 下自己报出来。
+- **没有 Office 的机器上，默认测试集 61 failed / 222 passed**（子代理用 pytest 插件把本机 Office / Word / LibreOffice 藏起来模拟托管 runner，实测）。
+  根因两条：① `render/document.py:122` 每次 build 无条件 `MathConverter()`，公式转换依赖 Office 自带的 `MML2OMML.XSL`
+  ——**没有公式的文档在无 Office 的机器上也构建失败**，这是产品缺陷不只是测试问题；② `render/math.py:15` 顶层 `import winreg`，
+  **Linux 上 `import docxmgr.cli` 直接 ModuleNotFoundError**。
+- **云端 CI 三次全红**（我核过 `gh run`）：仓库里原有 `.github/workflows/ci.yml`（阶段 1 写的，从没跑过），建远端后我三次
+  push 各触发一次——`76a2513` / `a495dd7` / `6857fed`，run 50735659261 / 50736822136 / 50737226417。失败步 pytest，
+  日志成片 `ModuleNotFoundError: No module named 'winreg'`，与②一致；"Word 渲染 CI"job 因没有带标签的 runner 被 skip。
+- **归档转录可能有假 0**：`docs/stage-6/tools/second_project.py:172` 的 `\\bREF\\b` 匹配的是"字面反斜杠 + b"，
+  `docs/stage-6/second-project.md` 里的"REF 域 0"不可信。处理：合入后在 main 上修正则、重跑生成器、核对新旧数字，再订正 stage-6 文档。
+
+**给这条线的方向调整（已发）**：测试桩只在找不到 XSL 时启用并加"XSL 在时走真实转换器"的测试；产品侧 `MathConverter` 改惰性
+（无公式文档无 Office 也能构建，有公式才报带位置的 `MATH/NO-BACKEND`）；WSL 里不许全局装任何东西（H1/H4）。
+**新任务 `e6-math-backend`**：公式转换不依赖本机 Office（ADR 003 规划过的 pandoc 兜底 / 纯 Python 路径，先查证再选）。
+
+**教训（待并入 AGENTS §6）**：建了远端就等于打开了 CI——原仓库里躺着的工作流会在第一次 push 就跑；推之前先看 `git ls-files .github`。
+
+---
+
 ## 2026-12-21 13:37 — 用户拍板"对账里不存在的全部支持"；云端私有仓库已建；阶段 7 开工
 
 **用户 13:27 原话要点**：① 确认行内写法 `[文字]{格式}`（一大段宋体里换几个字黑体），"还想调字体，必须支持"；

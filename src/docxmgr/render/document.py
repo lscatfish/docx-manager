@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import dataclasses
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -16,7 +17,7 @@ from .. import rules_builtin  # noqa: F401
 from ..assets import check_assets
 from ..config.profile import Profile
 from ..diagnostics import Collector, Diagnostic, Location, Severity
-from ..md.model import Document, Heading, iter_inlines, plain_text
+from ..md.model import Document, Equation, Heading, Math, iter_inlines, plain_text
 from ..md.numbering import number_project
 from ..md.parser import parse_markdown
 from ..rules import get
@@ -25,7 +26,30 @@ from .backend import RenderBackendError, docx_to_pdf
 from .blocks import RenderContext, _add_par, render_blocks
 from .citations import format_references_gbt7714
 from .docx_writer import add_field, set_page_number_format
-from .math import MathBackendError, MathConverter
+from .math import NO_XSL_MESSAGE, MathConverter, find_xsl
+
+
+def _has_math(parsed: list[tuple[object, Document]]) -> bool:
+    """各部件里是否有公式（行内 ``$…$`` 或独立 ``$$…$$``）。
+
+    递归遍历解析结果里的 dataclass / list / tuple，不依赖模型的具体形状：列表项、表格单元格里的
+    公式都算。Figure ↔ FigureGroup 互相引用，所以要防环。
+    """
+    seen: set[int] = set()
+
+    def visit(obj) -> bool:
+        if isinstance(obj, Math | Equation):
+            return True
+        if dataclasses.is_dataclass(obj) and not isinstance(obj, type):
+            if id(obj) in seen:
+                return False
+            seen.add(id(obj))
+            return any(visit(getattr(obj, f.name)) for f in dataclasses.fields(obj))
+        if isinstance(obj, list | tuple):
+            return any(visit(x) for x in obj)
+        return False
+
+    return any(visit(doc) for _, doc in parsed)
 
 
 @dataclass
@@ -122,18 +146,27 @@ def build_project(
     styles = profile.data.get("styles", {})
     layout = profile.data.get("layout", {})
     math = None
-    try:
-        math = MathConverter()
-    except MathBackendError as exc:
-        collector.add(
-            Diagnostic(
-                "MATH/NO-BACKEND",
-                get("MATH/NO-BACKEND").default,
-                f"环境级：{exc}（下面每个公式各报一条带位置的诊断）",
-                location=Location(part="<environment>"),
-                suggestion="安装 Office 或设置 DOCXMGR_MML2OMML_XSL",
+    if _has_math(parsed):
+        # 只有文档里真有公式才去找 XSL：没有公式的文档在没装 Office 的机器上照样能构建
+        # （以前每次 build 都先构造转换器，找不到 XSL 就整份构建失败）。
+        # 找不到就把 math 留成 None：渲染层对每个公式各报一条带位置的 MATH/NO-BACKEND、按原文输出；
+        # 这里再补一条环境级的，把"怎么修"说清楚（逐条诊断的建议栏是空的）。
+        xsl = find_xsl()
+        if xsl is not None:
+            math = MathConverter(xsl)
+        else:
+            collector.add(
+                Diagnostic(
+                    "MATH/NO-BACKEND",
+                    get("MATH/NO-BACKEND").default,
+                    f"环境级：{NO_XSL_MESSAGE}（下面每个公式各报一条带位置的诊断，并按原文输出）",
+                    location=Location(part="<environment>"),
+                    suggestion=(
+                        "在装有 Office 的机器上构建，或设置环境变量 DOCXMGR_MML2OMML_XSL "
+                        "指向 MML2OMML.XSL"
+                    ),
+                )
             )
-        )
 
     ctx = RenderContext(
         doc=document,

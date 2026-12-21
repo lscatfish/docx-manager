@@ -124,33 +124,66 @@ def svg_font_families(data: bytes) -> list[tuple[str, ...]]:
 
 _RFONTS_TAG = re.compile(r"<w:rFonts\b([^>]*)/?>")  # 只在 rFonts 标签内取属性
 _RFONTS_ATTR = re.compile(r'w:(?:ascii|hAnsi|eastAsia|cs)="([^"]+)"')
+# 主题字体引用：w:asciiTheme / w:hAnsiTheme = "majorHAnsi" / "minorHAnsi"（→ 主题的西文字体）；
+# w:eastAsiaTheme = "majorEastAsia" / "minorEastAsia"（→ 主题的东亚字体，但主题里常是空的，见下）
+_THEME_REF = re.compile(r'w:(ascii|hAnsi|eastAsia)Theme="(major|minor)(?:HAnsi|EastAsia)"')
+_THEME_LATIN = re.compile(r'<a:latin typeface="([^"]+)"')
+_THEME_EA = re.compile(r'<a:ea typeface="([^"]+)"')
 
 
-def project_fonts(project) -> set[str]:
+def project_fonts(project, *, theme: bool = False) -> set[str]:
     """项目模板里声明的字体集合（小写）——"这个项目用什么字体"的权威来源。
 
     不是 profile：profile 的 [styles] 只是"角色 → 样式显示名"（body: Body Text），里面没有字体。
     真正的字体在基准模板 .docx 的 styles.xml（每个样式的 w:rFonts）。读它，所以核心不用硬编码
     任何具体字体（H6），换模板就换字体集合。
+
+    ``theme=True`` 时再把**经主题引用**的西文字体也解析出来（``w:asciiTheme="minorHAnsi"`` →
+    主题 minorFont 的 ``a:latin``）。默认不开：SVG 字体检查要保持 Q20 的保守做法——样式只经主题引用
+    字体而主题里读不到名字时，宁可不判、不猜。主题的东亚字体（``a:ea``）通常是空的（按文字脚本各自
+    取），读得到名字才收，读不到不猜。
     """
     import zipfile  # 放在 try 外：except 子句里要用 zipfile.BadZipFile，导入失败时不能在这里求值
 
     try:
         with zipfile.ZipFile(project.manifest.template_path) as z:
             xml = z.read("word/styles.xml").decode("utf-8")
-    except OSError, KeyError, AttributeError, zipfile.BadZipFile:
+            # 不能对整份 XML 扫属性：w:lang 里也有 w:eastAsia="zh-CN"（那是语言代码，不是字体）
+            fonts = {
+                a.group(1).lower()
+                for tag in _RFONTS_TAG.finditer(xml)
+                for a in _RFONTS_ATTR.finditer(tag.group(1))
+            }
+            if theme:
+                fonts |= _theme_fonts(z, xml)
+            return fonts
+    except (OSError, KeyError, AttributeError, zipfile.BadZipFile):
         # BadZipFile 不是 OSError 的子类：模板 .docx 是 LFS 指针 / 被截断时 zipfile 抛它。
         # 以前没接住，lint 直接崩（退出 5）。读不到字体就不判 SVG 字体（没有依据）。
         return set()
-    # 不能对整份 XML 扫属性：w:lang 里也有 w:eastAsia="zh-CN"（那是语言代码，不是字体）
-    return {
-        a.group(1).lower()
-        for tag in _RFONTS_TAG.finditer(xml)
-        for a in _RFONTS_ATTR.finditer(tag.group(1))
-    }
 
 
-_GLOB_CACHE: dict[tuple[str, int, int], list] = {}
+def _theme_fonts(z, styles_xml: str) -> set[str]:
+    """styles.xml 里经主题引用、能在主题部件里读到名字的字体（小写）。读不到就不收。"""
+    slots: dict[str, set[str]] = {"latin": set(), "ea": set()}
+    for m in _THEME_REF.finditer(styles_xml):
+        slots["ea" if m.group(1) == "eastAsia" else "latin"].add(m.group(2))
+    out: set[str] = set()
+    for name in z.namelist():
+        if not (name.startswith("word/theme/") and name.endswith(".xml")):
+            continue
+        theme_xml = z.read(name).decode("utf-8")
+        for kind, rx in (("latin", _THEME_LATIN), ("ea", _THEME_EA)):
+            for slot in slots[kind]:
+                m = re.search(rf"<a:{slot}Font[^>]*>(.*?)</a:{slot}Font>", theme_xml, re.S)
+                face = rx.search(m.group(1)) if m else None
+                if face and face.group(1).strip():
+                    out.add(face.group(1).strip().lower())
+        break  # 文档只有一个主题部件；没有就什么都不收
+    return out
+
+
+_GLOB_CACHE: dict[tuple[str, str], list] = {}
 
 
 def _attr_glob_to_regex(pattern: str) -> re.Pattern[str]:
@@ -200,21 +233,22 @@ def _lfs_patterns(ga: Path) -> list[tuple[re.Pattern[str], bool]]:
 
     `-filter` 取消：git 的语义是后面的规则覆盖前面的，所以两边都要收、由调用方取最后一个匹配的。
     以前只收含 filter=lfs 的行——用户先全局开 LFS、再对某个文件 `-filter`，工具仍建议拉取。
-    按文件（路径 + 大小 + mtime）缓存。
+    按（路径 + 文件内容）缓存。
+
+    缓存键里**必须**有内容，不能只靠（大小 + 修改时间）：同一份 ``.gitattributes`` 被原地改写成
+    大小相同、内容不同的版本时，在 Windows 上两次写入可能落在同一个时间戳刻度里，三个键全相同，
+    缓存会把上一版的解析结果当成本次的——实测 6000 次里 1436 次给出相反的结论。
+    读文本很便宜，贵的是逐行编译正则。
     """
     try:
-        st = ga.stat()
-        key = (str(ga), st.st_size, st.st_mtime_ns)
+        text = ga.read_text(encoding="utf-8", errors="replace")
     except OSError:
         return []
+    key = (str(ga), text)
     cached = _GLOB_CACHE.get(key)
     if cached is None:
-        try:
-            lines = ga.read_text(encoding="utf-8", errors="replace").splitlines()
-        except OSError:
-            return []
         cached = []
-        for line in lines:
+        for line in text.splitlines():
             rule = line.split("#", 1)[0].strip()
             if not rule:
                 continue

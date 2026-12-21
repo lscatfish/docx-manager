@@ -9,12 +9,19 @@
 - 阶段报告：[阶段 0 勘察](docs/stage-0/README.md) · [阶段 1](docs/stage-1/README.md) · [阶段 2](docs/stage-2/README.md) · [阶段 3](docs/stage-3/README.md) · [阶段 4](docs/stage-4/README.md) · [阶段 5](docs/stage-5/README.md) · [阶段 6 试点与推广](docs/stage-6/README.md)
 - 代理操作手册（硬约束与工作流）：[AGENTS.md](AGENTS.md) · [工作日志](docs/work-log.md)
 
-## 安装（uv，Python 3.14）
+## 安装（拉仓库 + uv，Python ≥ 3.11）
 
 ```bash
-uv sync                 # 开发环境（含 pytest/ruff）
-uv build                # 出 wheel 到 dist/
+git clone https://github.com/lscatfish/docx-manager.git
+cd docx-manager
+uv sync                 # 建环境（含 pytest/ruff）；本机没有仓库指定的 Python 3.14 时 uv 会自己下载
 ```
+
+- 不发 PyPI 包，这是唯一的安装方式：拉下仓库、`uv sync`，下面的命令都通过 `uv run docxmgr …` 运行（私有仓库，需要访问权限）。
+- **Python ≥ 3.11**（3.11 / 3.12 / 3.13 / 3.14 逐版本实测全绿）。仓库用 `.python-version` 固定开发版本 3.14；
+  要在别的版本里用（例如把本仓库当路径依赖放进 3.12 的环境），`uv sync --python 3.12` 即可。
+- 公式转换依赖桌面版 Microsoft Office 自带的 `MML2OMML.XSL`（不随仓库分发）：没有它的机器上，
+  **没有公式的文档照常构建**；有公式会报带位置的 `MATH/NO-BACKEND`，按提示设置 `DOCXMGR_MML2OMML_XSL`。
 
 ## 5 分钟上手
 
@@ -43,10 +50,15 @@ uv run docxmgr review export      # 登记审阅基线；import 归档来稿、c
 ## 开发
 
 ```bash
-uv run pytest -q          # 283 passed（另 4 条需要 Word，-m word）
+uv run pytest             # 289 passed（另 4 条需要 Word，默认 deselected）
 uv run ruff check . && uv run ruff format --check .
 ```
 
-- 另有 4 个 `word` 标记的真实渲染测试需桌面版 Word（`uv run pytest -q -m word`），默认不跑。
+- 用 `uv run pytest`，不要再加 `-q`：`pyproject.toml` 的 addopts 已经是 `-q -ra`，叠成 `-qq` 就不打印"N passed"汇总行和 skip 名单了。
+- 测试与 Office：`tests/conftest.py` 只在本机找不到 `MML2OMML.XSL` 时把公式转换换成桩（报告头会写"公式后端：桩"）；
+  `office` 标记的用例（在子进程里跑真实 CLI）在这类环境 skip。装了 Office 的机器上全部走真实转换。
+- 另有 4 个 `word` 标记的真实渲染测试需桌面版 Word（`uv run pytest -m word`），默认不跑。
+- 持续集成：`.github/workflows/ci.yml`（ubuntu × Python 3.11 / 3.14 + windows × 3.14）。GitHub 托管 runner 上没有 Office / Word，
+  所以那里是"桩 + skip"；真实公式转换与 Word 版面要在装了 Office 的机器上验证（见 `docs/open-questions.md` Q36）。
 - 许可证：暂为私有（见 `docs/open-questions.md` Q08）。
 - 本仓库不含任何比赛/队伍/私有工程内容；`docs/stage-0/` 的勘察档案公开发布前需脱敏。
