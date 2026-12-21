@@ -8,11 +8,14 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 
 from . import rules_builtin
 from .diagnostics import Collector, Diagnostic, Location, Severity
+from .md.attrs import known_variants, validate_attrs
 from .md.model import (
+    Attrs,
     Block,
     Document,
     Equation,
@@ -24,12 +27,15 @@ from .md.model import (
     Quote,
     Raw,
     RawBlock,
+    Span,
+    Src,
     Table,
     Text,
+    iter_spans,
     plain_text,
 )
 from .md.numbering import number_project
-from .md.parser import parse_markdown
+from .md.parser import ALONE_ATTR_RE, parse_markdown
 from .project import Project
 from .rules import get
 
@@ -41,6 +47,7 @@ class LintContext:
     profile_data: dict
     docs: list[tuple[object, Document]] = field(default_factory=list)
     rules: dict = field(default_factory=dict)  # rule_id -> EffectiveRule
+    _fonts: set[str] | None = field(default=None, repr=False)  # 模板字体集合（小写），首次用到时读
 
     def active(self, rule_id: str) -> Severity | None:
         """返回生效级别；off 或 planned 返回 None（不跑）。"""
@@ -51,6 +58,14 @@ class LintContext:
         if lvl == "off" or rules_builtin.STATUS.get(rule_id) != "active":
             return None
         return lvl
+
+    def template_fonts(self) -> set[str]:
+        """基准模板里声明的字体（小写）。读不到模板就是空集——没有依据，MD/ATTR-FONT-UNKNOWN 不判。"""
+        if self._fonts is None:
+            from .assets import project_fonts
+
+            self._fonts = project_fonts(self.project)
+        return self._fonts
 
     def report(
         self,
@@ -114,6 +129,8 @@ def run_lint(
     # 编号 + 交叉引用（产生 XREF/UNRESOLVED、XREF/UNKNOWN-KIND、STRUCT/DUP-ID）
     number_project(parts, project.profile, collector)
 
+    # 属性诊断（ADR 009）：build_project 已经报过（verify --build）就不重复
+    attrs_checked = getattr(project, "_attrs_checked", False)
     for part, doc in parts:
         if only_ids is not None and part.id not in only_ids:
             continue
@@ -125,6 +142,8 @@ def run_lint(
         _table_rules(ctx, doc)
         _equation_rules(ctx, doc)
         _raw_blocks(ctx, doc)
+        if not attrs_checked:
+            _attr_rules(ctx, doc)
     _manifest_rules(ctx)
     # 资产对账（清单 ↔ 磁盘 ↔ Markdown）：跨部件收集引用，所以放在逐文件循环之后。
     # 资产事实类规则（MISSING / LFS-POINTER / …）统一由它报，渲染层不再重复报。
@@ -134,6 +153,25 @@ def run_lint(
     if not getattr(project, "_assets_checked", False):
         check_assets(project, parts, collector)
     return collector
+
+
+def report_attr_diagnostics(project, parts, collector) -> None:
+    """属性诊断（ADR 009 §4）：build 不跑 lint，但要报同一批属性问题——有 error 就不写产物（H9）。
+
+    与 lint 共用 ``_attr_rules``（含词法层的 MD/ATTR-SUSPECT），所以级别也按项目决议走：lint 放过的，
+    build 不会拦。跑过之后在 project 上做记号：``verify --build`` 先 build 再 lint，两边读的是同一批文件，
+    不记号就会每条报两遍。
+    """
+    ctx = LintContext(
+        project=project,
+        collector=collector,
+        profile_data=project.profile.data,
+        docs=list(parts),
+        rules=project.rules,
+    )
+    for _part, doc in parts:
+        _attr_rules(ctx, doc)
+    project._attrs_checked = True
 
 
 # ---------------- 词法与文件事实转发 ----------------
@@ -149,6 +187,7 @@ LEX_LEVEL_DEFAULT = {
     "MD/UNSUPPORTED-ENTITY": Severity.WARN,
     "MD/UNSUPPORTED-HARD-BREAK": Severity.WARN,
     "MD/UNKNOWN-EXTENSION": Severity.ERROR,
+    "MD/ATTR-SUSPECT": Severity.WARN,
     "MATH/TAG-NOT-ALLOWED": Severity.ERROR,
     "TEXT/TRAILING-SPACE": Severity.WARN,
     "MD/LEGACY-EMBED": Severity.ERROR,
@@ -163,6 +202,10 @@ LEX_MESSAGES = {
     "MD/UNSUPPORTED-ENTITY": ("HTML 实体", "直接写字符"),
     "MD/UNSUPPORTED-HARD-BREAK": ("硬换行（行尾两空格或反斜杠）", "写成一段，或拆成两段"),
     "MD/UNKNOWN-EXTENSION": ("未知扩展标记", "只使用 markdown-spec 列出的语法"),
+    "MD/ATTR-SUSPECT": (
+        "花括号组像属性但不是合法的属性组，已按文字处理",
+        "属性写成 {#id .变体 键=值}：项之间用空格，键值用 = 不用 :",
+    ),
     "MATH/TAG-NOT-ALLOWED": ("手写公式编号 \\tag{}", "删除 \\tag，用 $$ {#eq:id}"),
     "TEXT/TRAILING-SPACE": ("行尾空格", "删除"),
     "MD/LEGACY-EMBED": ("旧式嵌入 ![[…]]", "改为 ![题注](路径){#fig:id}"),
@@ -171,6 +214,8 @@ LEX_MESSAGES = {
 
 def _forward_lex(ctx: LintContext, doc: Document) -> None:
     for rid, line, col, snippet in doc.lex:
+        if rid == "MD/ATTR-SUSPECT":
+            continue  # 在 _attr_rules 里转发：build 也要报这一条
         msg, sug = LEX_MESSAGES.get(rid, (snippet, None))
         lvl = ctx.active(rid)
         if lvl is None:
@@ -232,7 +277,8 @@ def _headings(ctx: LintContext, doc: Document) -> None:
             ):
                 break
             continue
-        text = "".join(getattr(c, "text", "") for c in b.children).strip()
+        # 片段里的文字也是标题文字：不能只看顶层节点（[x]{.hei} 没有自己的 text）
+        text = plain_text(b.children).strip()
         loc = Location(file=doc.path, line=b.src.line_start)
         if not text and (lvl := ctx.active("MD/EMPTY-HEADING")):
             ctx.collector.add(Diagnostic("MD/EMPTY-HEADING", lvl, "标题文字为空", location=loc))
@@ -527,14 +573,23 @@ def _para_level_text(ctx: LintContext, doc: Document, b: Block) -> None:
                     location=loc,
                 )
             )
+    # 段落的源行范围 [line_start, line_end)（line_end 不含）。段落属性独占一行时（正文\n{…}），
+    # 那一行是语法不是正文：不算进"硬折行"的行数
+    end = b.src.line_end - 1  # 段落正文最后一行（含）
     if (
-        (lvl := ctx.active("TEXT/HARD-WRAP"))
-        and (b.src.line_end - b.src.line_start) >= 1
+        b.attrs is not None
         and doc.lines
+        and end >= b.src.line_start
+        and ALONE_ATTR_RE.fullmatch(doc.lines[end - 1])
+        and doc.lines[end - 1].strip()[1:-1].strip() == b.attrs.raw.strip()
     ):
+        end -= 1
+    if (lvl := ctx.active("TEXT/HARD-WRAP")) and end > b.src.line_start and doc.lines:
+        # 只看段落自己的行。以前多切了一行（把段落之后紧跟的表格行 / 列表行也数进来），
+        # 单行段落后面直接跟表格就被误报成"跨 2 行硬折行"
         wrapped = [
             ln
-            for ln in doc.lines[b.src.line_start - 1 : b.src.line_end]
+            for ln in doc.lines[b.src.line_start - 1 : end]
             if ln.strip() and not ln.rstrip().endswith(("  ", "\\"))
         ]
         if len(wrapped) >= 2 and any(
@@ -584,17 +639,28 @@ def _inline_rules(ctx: LintContext, doc: Document) -> None:
 
 
 def _inlines_of(b: Block) -> list:
+    """块里的顶层行内节点。行内片段（Span）要展开：片段里的文字就是正文，TEXT / XREF 规则照常查。"""
+
+    def top(nodes):
+        out = []
+        for n in nodes:
+            if isinstance(n, Span):
+                out += top(n.children)
+            else:
+                out.append(n)
+        return out
+
     if isinstance(b, (Heading, Para)):
-        return list(b.children)
+        return top(b.children)
     if isinstance(b, Figure):
-        return list(b.caption)
+        return top(b.caption)
     if isinstance(b, FigureGroup):
-        return list(b.caption) + [n for f in b.items for n in f.caption]
+        return top(b.caption) + [n for f in b.items for n in top(f.caption)]
     if isinstance(b, Table):
-        out = list(b.caption or [])
+        out = top(b.caption or [])
         for row in [*b.header, *b.rows]:
             for cell in row:
-                out += list(cell)
+                out += top(cell.children)
         return out
     if isinstance(b, ListBlock | Quote):
         out = []
@@ -730,7 +796,8 @@ def _figure_rules(ctx: LintContext, doc: Document) -> None:
                     )
                 )
         for f in figs:
-            cap = "".join(getattr(c, "text", "") for c in f.caption).strip()
+            # 片段里的文字也是题注文字：不能只看顶层节点（[x]{.hei} 没有自己的 text）
+            cap = plain_text(f.caption).strip()
             loc = Location(file=doc.path, line=f.src.line_start)
             if not cap and (lvl := ctx.active("STRUCT/FIG-WITHOUT-CAPTION")):
                 ctx.collector.add(
@@ -752,20 +819,7 @@ def _figure_rules(ctx: LintContext, doc: Document) -> None:
                         location=loc,
                     )
                 )
-            if (
-                (w := f.width)
-                and not re.match(r"^\d+(\.\d+)?(mm|cm|px|%)?$", w)
-                and (lvl := ctx.active("STRUCT/FIG-BAD-WIDTH"))
-            ):
-                ctx.collector.add(
-                    Diagnostic(
-                        "STRUCT/FIG-BAD-WIDTH",
-                        lvl,
-                        f"图片宽度写法无法识别：{w!r}",
-                        expected="如 100mm / 80% / 600px",
-                        location=loc,
-                    )
-                )
+            # width / height 的写法在 _attr_rules 里和其他属性键一起校验（报 STRUCT/FIG-BAD-WIDTH）
 
 
 # ---------------- 表 ----------------
@@ -811,7 +865,7 @@ def _table_rules(ctx: LintContext, doc: Document) -> None:
             )
         for row in [*b.header, *b.rows]:
             for cell in row:
-                for n in cell:
+                for n in cell.children:
                     if (
                         isinstance(n, Raw)
                         and n.kind == "inline_image"
@@ -830,7 +884,7 @@ def _table_rules(ctx: LintContext, doc: Document) -> None:
     for i, b in enumerate(doc.blocks[:-1]):
         nxt = doc.blocks[i + 1]
         if isinstance(b, Table) and b.caption is None and isinstance(nxt, Para):
-            first = "".join(getattr(c, "text", "") for c in nxt.children).strip()
+            first = plain_text(nxt.children).strip()
             if first.startswith(":") and (lvl := ctx.active("STRUCT/CAPTION-DETACHED")):
                 ctx.collector.add(
                     Diagnostic(
@@ -890,6 +944,112 @@ def _raw_blocks(ctx: LintContext, doc: Document) -> None:
                         location=Location(file=doc.path, line=b.src.line_start),
                     )
                 )
+
+
+# ---------------- 属性（ADR 009）----------------
+
+
+def _walk_attrs(blocks) -> Iterator[tuple[Attrs, str, Src | None]]:
+    """全部属性组 → (属性组, 位置, 位置来源)。位置是 md.attrs.WHITELIST 的键。"""
+    for b in blocks:
+        if isinstance(b, Heading | Para):
+            if b.attrs is not None:
+                yield b.attrs, "heading" if isinstance(b, Heading) else "paragraph", b.attrs.src
+            yield from _span_attrs(b.children, b.src)
+        elif isinstance(b, Figure):
+            yield from _figure_attrs(b)
+        elif isinstance(b, FigureGroup):
+            if b.caption_attrs is not None:
+                yield b.caption_attrs, "caption", b.caption_attrs.src
+            yield from _span_attrs(b.caption, b.src)
+            for f in b.items:
+                yield from _figure_attrs(f)
+        elif isinstance(b, Table):
+            if b.caption_attrs is not None:
+                yield b.caption_attrs, "caption", b.caption_attrs.src
+            yield from _span_attrs(b.caption or [], b.caption_src or b.src)
+            for row in [*b.header, *b.rows]:
+                for cell in row:
+                    if cell.attrs is not None:
+                        yield cell.attrs, "cell", cell.attrs.src
+                    yield from _span_attrs(cell.children, b.src)
+        elif isinstance(b, Equation):
+            if b.attrs is not None:
+                yield b.attrs, "equation", b.attrs.src
+        elif isinstance(b, ListBlock | Quote):
+            yield from _walk_attrs(
+                x for item in b.items for x in (item if isinstance(item, list) else [item])
+            )
+
+
+def _figure_attrs(f: Figure) -> Iterator[tuple[Attrs, str, Src | None]]:
+    if f.attrs is not None:
+        yield f.attrs, "image", f.attrs.src
+    yield from _span_attrs(f.caption, f.src)
+
+
+def _span_attrs(nodes, src) -> Iterator[tuple[Attrs, str, Src | None]]:
+    for span in iter_spans(nodes):
+        yield span.attrs, "span", span.attrs.src or src
+
+
+def _attr_rules(ctx: LintContext, doc: Document) -> None:
+    """ADR 009 §4 的属性诊断：每个属性组按所在位置查白名单与取值（md.attrs.validate_attrs）。
+
+    词法层的 MD/ATTR-SUSPECT 也在这里转发而不放在 _forward_lex：build 不跑 lint 的其余部分，但要报
+    同一批属性诊断（report_attr_diagnostics），两者共用这一个函数就不会漏、也不会重。
+    位置：块级属性组报到组所在的那一行；行内片段拿不到精确行，报所属块的首行（和其他行内诊断一致）。
+    """
+    for rid, line, col, snippet in doc.lex:
+        if rid != "MD/ATTR-SUSPECT":
+            continue
+        if lvl := ctx.active(rid):
+            msg, sug = LEX_MESSAGES[rid]
+            ctx.collector.add(
+                Diagnostic(
+                    rid,
+                    lvl,
+                    f"{msg}：{snippet!r}",
+                    suggestion=sug,
+                    location=Location(file=doc.path, line=line, col=col),
+                    context=snippet,
+                    fixable=get(rid).fixable,
+                )
+            )
+    if not any(ctx.active(r) for r in ATTR_RULES):
+        return
+    variants = known_variants(ctx.profile_data)
+    fonts = ctx.template_fonts()
+    for attrs, position, src in _walk_attrs(doc.blocks):
+        problems = validate_attrs(attrs, position, variants=variants, fonts=fonts)
+        if not problems:
+            continue
+        loc = Location(file=doc.path, line=src.line_start if src is not None else None)
+        for p in problems:
+            if lvl := ctx.active(p.rule_id):
+                ctx.collector.add(
+                    Diagnostic(
+                        p.rule_id,
+                        lvl,
+                        p.message,
+                        expected=p.expected,
+                        location=loc,
+                        context=p.item,
+                        fixable=get(p.rule_id).fixable,
+                    )
+                )
+
+
+# 校验时可能报出的规则：全部关掉就不必走一遍（字体集合也不用读模板）
+ATTR_RULES = (
+    "MD/ATTR-UNKNOWN-KEY",
+    "MD/ATTR-BAD-VALUE",
+    "MD/ATTR-UNKNOWN-VARIANT",
+    "MD/ATTR-VARIANT-KIND",
+    "MD/ATTR-FONT-UNKNOWN",
+    "MD/ATTR-EXPLICIT",
+    "STRUCT/FIG-BAD-WIDTH",
+)
 
 
 # ---------------- 清单级 ----------------

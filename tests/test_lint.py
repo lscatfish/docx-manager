@@ -15,6 +15,15 @@ from docxmgr.md.parser import parse_markdown
 
 FIX = Path(__file__).parent / "fixtures" / "md"
 
+# 这两个最小替身（没有模板、profile 没声明变体）给不出依据的反样：在 tests/test_attrs.py 里用真实项目 /
+# 声明了 [variants] 的 profile 跑同一份 fixture（test_font_unknown_fixture_hits_with_a_real_template、
+# test_variant_kind_fixture_hits_with_declared_variants）。
+NEEDS_PROJECT_FACTS = {
+    "TEXT/PLACEHOLDER-TEXT",  # zh profile 关闭该规则；见 test_placeholder_text_is_off...
+    "MD/ATTR-FONT-UNKNOWN",  # 要读基准模板的字体集合
+    "MD/ATTR-VARIANT-KIND",  # 要 profile 里有已声明的变体
+}
+
 
 class _Part:
     def __init__(self, role="body", id="ch1", label=None):
@@ -73,8 +82,8 @@ def test_each_invalid_fixture_hits_its_rule():
         if p.name == "README.md":
             continue
         expected = p.stem.replace(".", "/", 1)
-        if expected == "TEXT/PLACEHOLDER-TEXT":
-            continue  # zh profile 关闭该规则；见 test_placeholder_text_is_off...
+        if expected in NEEDS_PROJECT_FACTS:
+            continue
         hit = _lint(p.read_bytes().decode("utf-8"))
         if expected not in hit:
             missing[p.name] = (expected, hit)
@@ -89,7 +98,7 @@ def test_invalid_fixture_hits_only_its_rule_or_known_neighbors():
         if p.name == "README.md":
             continue
         expected = p.stem.replace(".", "/", 1)
-        if expected == "TEXT/PLACEHOLDER-TEXT":
+        if expected in NEEDS_PROJECT_FACTS:
             continue
         hit = set(_lint(p.read_bytes().decode("utf-8")))
         extra = hit - {expected}
@@ -99,6 +108,7 @@ def test_invalid_fixture_hits_only_its_rule_or_known_neighbors():
             "MD/UNSUPPORTED-INLINE",
             "MD/RAW-HTML",
             "MD/UNKNOWN-EXTENSION",
+            "MD/ATTR-EXPLICIT",  # 写了显式格式键就一定伴随这条 info 提示
             "STRUCT/HEADING-SKIP",
             "TEXT/TRAILING-SPACE",
             "MD/UNSUPPORTED-HARD-BREAK",

@@ -17,7 +17,7 @@ from .. import rules_builtin  # noqa: F401
 from ..assets import check_assets
 from ..config.profile import Profile
 from ..diagnostics import Collector, Diagnostic, Location, Severity
-from ..md.model import Document, Equation, Heading, Math, iter_inlines
+from ..md.model import Document, Equation, Heading, Math, iter_inlines, plain_text
 from ..md.numbering import number_project
 from ..md.parser import parse_markdown
 from ..rules import get
@@ -125,6 +125,10 @@ def build_project(
         parsed.append((part, parse_markdown(src.read_text(encoding="utf-8"), file=part.source)))
     numbering = number_project(parsed, profile, collector)
     # 编号阶段产生的 XREF 诊断已入 collector
+    # 属性诊断（ADR 009）：build 不跑 lint，但属性写错了不能静默进产物——与 lint 报同一批，有 error 就不写（H9）
+    from ..lint import report_attr_diagnostics
+
+    report_attr_diagnostics(project, parsed, collector)
     # 资产对账：build 不跑 lint，所以渲染前在这里做一遍——缺失/LFS 指针/哈希不符在这里报出来，
     # 渲染层 resolve_asset 只静默跳过拿不到本体的图（否则同一张图会报两条）。
     check_assets(project, parsed, collector)
@@ -318,7 +322,7 @@ def _has_h1(parsed, part) -> bool:
 def _collect_headings(ctx: RenderContext, d: Document, part, result: BuildResult) -> None:
     for b in d.blocks:
         if isinstance(b, Heading) and b.level <= 3:
-            title = "".join(getattr(c, "text", "") for c in b.children)
+            title = plain_text(b.children)  # 行内片段里的文字也是标题文字
             label = (b.label or "") + title
             bm = ctx.bookmark(b.id) if b.id else ""
             result.headings.append((b.level, label, bm, part.id or part.role))
@@ -331,7 +335,7 @@ def _chapter_text(parsed, part) -> str:
             continue
         for b in d.blocks:
             if isinstance(b, Heading) and b.level == 1:
-                return " ".join("".join(getattr(c, "text", "") for c in b.children).split())
+                return " ".join(plain_text(b.children).split())
     return ""
 
 

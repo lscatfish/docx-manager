@@ -40,6 +40,7 @@ from ..md.model import (
     Raw,
     RawBlock,
     SoftBreak,
+    Span,
     Text,
     XRef,
     plain_text,
@@ -265,6 +266,10 @@ def _inlines(
                 bold=True if n.kind == "strong" else bold,
                 italic=True if n.kind == "em" else italic,
             )
+        elif isinstance(n, Span):
+            # 行内片段：本任务只保证构建不坏——按子节点原样渲染，不加任何格式
+            # （命名变体 / 显式键 → 合成样式是渲染任务的事，ADR 009 §3.2、§3.3）
+            _inlines(ctx, p, n.children, bold=bold, italic=italic)
         elif isinstance(n, Code):
             r = p.add_run(n.text)
             r.font.name = "Consolas"
@@ -312,7 +317,7 @@ def _inlines(
                 txt = _cite_text(ctx, nums)
             else:
                 txt = "[" + ",".join(keys) + "]"
-            r = add_field(p, "CITATION", display=txt) if False else p.add_run(txt)
+            r = p.add_run(txt)
             if ctx.profile.data.get("citations", {}).get("superscript", True):
                 # 上标经 Citation 字符样式施加（ADR 004：格式一律经样式），不写直接格式 vertAlign
                 if ctx.has_style("citation"):
@@ -332,28 +337,29 @@ def _inlines(
         elif isinstance(n, LineBreak):
             p.add_run().add_break()
         elif isinstance(n, Raw):
+            rid = _raw_rule(n.kind)
+            # 行内 Raw 在模型里没有行号：位置取正在渲染的块（以前传空 Location()，
+            # build 阶段因此报 <no location>，只有 lint 那一份带行号）
+            s = ctx.current_src
             ctx.collector.add(
                 Diagnostic(
-                    "MD/RAW-HTML"
-                    if n.kind.startswith("html")
-                    else "MD/INLINE-IMAGE"
-                    if n.kind == "inline_image"
-                    else "MD/UNSUPPORTED-HARD-BREAK"
-                    if n.kind == "hardbreak"
-                    else "MD/UNSUPPORTED-INLINE",
-                    get(
-                        "MD/RAW-HTML"
-                        if n.kind.startswith("html")
-                        else "MD/INLINE-IMAGE"
-                        if n.kind == "inline_image"
-                        else "MD/UNSUPPORTED-HARD-BREAK"
-                        if n.kind == "hardbreak"
-                        else "MD/UNSUPPORTED-INLINE"
-                    ).default,
+                    rid,
+                    get(rid).default,
                     f"不支持的行内内容（{n.kind}）：{n.raw[:50]!r}",
-                    location=Location(),
+                    location=Location(file=s.file, line=s.line_start) if s else Location(),
                 )
             )
+
+
+def _raw_rule(kind: str) -> str:
+    """行内 Raw 节点对应的规则：与 lint._inline_rules 用同一张对应关系。"""
+    if kind.startswith("html"):
+        return "MD/RAW-HTML"
+    if kind == "inline_image":
+        return "MD/INLINE-IMAGE"
+    if kind == "hardbreak":
+        return "MD/UNSUPPORTED-HARD-BREAK"
+    return "MD/UNSUPPORTED-INLINE"
 
 
 def _is_cjk(ch: str) -> bool:
@@ -375,7 +381,8 @@ def _hyperlink(ctx: RenderContext, p: Paragraph, href: str, children: list[Inl])
     rPr.append(el("w:rStyle", **{"w:val": "Hyperlink"}))
     new_run.append(rPr)
     t = el("w:t")
-    t.text = "".join(getattr(c, "text", "") for c in children)
+    # 链接文字里的行内片段也是链接文字（Span 没有自己的 text，不能只 join .text）
+    t.text = plain_text(children)
     new_run.append(t)
     h.append(new_run)
     p._p.append(h)
@@ -545,7 +552,7 @@ def _figure_group(ctx: RenderContext, g: FigureGroup, container) -> Paragraph:
         _insert_image(ctx, p, f, max_w=Length(int(ctx.page_width / per_row) - Mm(6)))
         sub_par = cell.add_paragraph(style=sub_style)
         sub_par.alignment = WD_ALIGN_PARAGRAPH.CENTER
-        cap_text = "".join(getattr(c, "text", "") for c in f.caption)
+        cap_text = plain_text(f.caption)  # 题注里的行内片段也是题注文字
         if not re.match(r"^\s*[（(][a-z][)）]", cap_text):
             sub_par.add_run(pat.format(sub=chr(ord("a") + i)) + " ")
         _inlines(ctx, sub_par, f.caption)
@@ -586,7 +593,8 @@ def _table(ctx: RenderContext, t: MdTable, container) -> Table:
     total_kw = tbl_cfg.get("total_row_keyword", "合计")
 
     def fill(row, cells, style_key, is_header, is_last):
-        for j, cell_nodes in enumerate(cells):
+        for j, md_cell in enumerate(cells):
+            cell_nodes = md_cell.children  # Cell：开头可有属性组 {colspan=2 …}，属性暂不应用
             cell = row.cells[j]
             set_cell_width(cell, Length(col_w))
             set_vertical_alignment(cell, "center")
@@ -617,9 +625,7 @@ def _table(ctx: RenderContext, t: MdTable, container) -> Table:
     for i, row_cells in enumerate(t.rows):
         row = table.rows[i + 1]
         is_total = (
-            any(total_kw in "".join(getattr(c, "text", "") for c in row_cells[0]) for _ in [0])
-            if row_cells
-            else False
+            any(total_kw in plain_text(row_cells[0].children) for _ in [0]) if row_cells else False
         )
         if is_total:
             for j in range(ncols):
@@ -631,7 +637,7 @@ def _table(ctx: RenderContext, t: MdTable, container) -> Table:
 
 
 def _cell_is_text(nodes: list[Inl]) -> bool:
-    txt = "".join(getattr(n, "text", "") for n in nodes).strip()
+    txt = plain_text(nodes).strip()
     return bool(txt) and not re.fullmatch(r"[-+−]?\d[\d,.\s]*%?", txt)
 
 
