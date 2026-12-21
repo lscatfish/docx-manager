@@ -1260,6 +1260,28 @@ def test_lfs_tracked_honors_nested_gitattributes_and_unsetting(tmp_path: Path):
     assert lfs_tracked(tmp_path, p) is False and lfs_tracked(tmp_path, q) is True
 
 
+def test_lfs_patterns_cache_does_not_confuse_equal_size_rewrites(tmp_path: Path):
+    """同一份 .gitattributes 被原地改写成大小相同、内容相反的版本，结论必须跟着内容走。
+
+    以前缓存键是（路径, 大小, mtime）：Windows 上两次写入可以落在同一个时间戳刻度里，三个键全相同，
+    缓存把上一版的解析结果当成本次的，"该不该 git lfs pull"给出相反的建议——整套测试偶尔红一两条，
+    单跑又绿。键里带上内容后不再可能撞。
+    """
+    on = "*.png filter=lfs\n"
+    off = "*.png -filter   \n"
+    assert len(on) == len(off), "两份必须一样大，这条测试才有检验力"
+    p = tmp_path / "assets" / "gen" / "big.png"
+    p.parent.mkdir(parents=True)
+    ga = tmp_path / ".gitattributes"
+    wrong = 0
+    for i in range(300):
+        want = i % 2 == 0
+        ga.write_text(on if want else off, encoding="utf-8")
+        if lfs_tracked(tmp_path, p) is not want:
+            wrong += 1
+    assert wrong == 0, f"{wrong} 次返回了与内容相反的结论"
+
+
 def test_missing_hint_follows_nested_gitattributes(tmp_path: Path, capsys):
     """端到端：项目用 assets/.gitattributes 把 figs/ 下的图交给 LFS，缺一张 → 建议拉取。"""
     from helpers import _run
