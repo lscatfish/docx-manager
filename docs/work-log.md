@@ -5,6 +5,10 @@
 
 ---
 
+## 2026-12-21 — 数字与单位原文核对
+
+核对 GB/T 15835—2011 第 5.1.1 条和 GB/T 3101—1993 第 3.3.1、3.4 条。两份原文分别为 10、20 页，已看 PDF 第 6、12 页。全文保留在本地 private/standards，docs/standards/README.md 提供原文链接和条款，edit.md 区分科技分组、单位间隔与中文行文。
+
 ## 2026-12-21 — 本地 Quarto 论文写作库试验
 
 - 用户将新稿定位为 Git 管理的 Quarto / Pandoc Markdown，维护格式、写作、语言模板与约束式 Skill。入口 edit.md、templates/format/gallery.html、.agents/skills/quarto-paper。暂留原 Python 实现作对照。没有推送、上传、LFS 操作或远端改动。
