@@ -5,6 +5,21 @@
 
 ---
 
+## 2026-12-21 — 本地 Quarto 论文写作库试验
+
+- 用户将新稿定位为 Git 管理的 Quarto / Pandoc Markdown，维护格式、写作、语言模板与约束式 Skill。入口 edit.md、templates/format/gallery.html、.agents/skills/quarto-paper。暂留原 Python 实现作对照。没有推送、上传、LFS 操作或远端改动。
+- 使用项目内便携 Quarto 1.11.9 和内置 Pandoc 3.10。单篇与多章合成样稿均生成 DOCX，LibreOffice 导出分别为 4、5 页。7 组源码和页面逐项对照。固定行距会裁切表内图片，Compact 等承载图的样式已改为最小行距。只有纯文字段显式用 FixedBody。
+- 真实 example 和本地复跑说明只在忽略目录 private/quarto-example。原材料 2023 份文件逐项 SHA-256 一致。12 个章节文件构建为 DOCX 和 12 页 HTML。107 处图片、100 个图源原字节在包内、214 个公式对象（45 个独立公式）、51 个原生表格节点（含布局表）、45 个内部链接均有对应书签。独立复跑 document.xml、styles.xml 一致。
+- LibreOffice 预览 114 页，已看分页缩略图。保留手工图表号，目录为链接，封面、分页和题录待复核。25 条 SVG 后备转换警告，原图保留，旧阅读器与桌面 Word 未验。未按竞赛定稿交付。
+- Skill 校验、ruff check 和 format --check 通过。首次回归测试的临时项目继承了外层 Git 提交，限定测试进程 GIT_CEILING_DIRECTORIES 到仓库内临时目录后，离线重跑 499 passed、6 deselected。未修改测试。
+
+## 2026-12-21 — 接手核查 #18 / #21，未改变语法
+
+- main 5dcb345。属性和三方核对两组测试共 177 passed。用 init 合成稿在 .scratch/check-5dcb 复测，未调 Word 或 PDF。
+- CommonMark 启用 table 后，标题、行内和段落属性可见，紧贴表格的题注成了数据行。
+- build 0 error、0 warn、2 info。解包 word/document.xml 见混排段只有 BodyText，未写局部中西文字体、18 磅、段前 6 磅、段后 9 磅和 1.5 倍行距。numbered=false 标题仍有 1.3。单元格前缀 {colspan=2} 在本例没有进入 DOCX 文字，也没有生成 gridSpan，修正交接中的判断。verify --levels docx 未识别上述差异。
+- 下一步先确定普通预览、排版和协作改稿各自的验收样例，再决定格式记录方式。未恢复暂停的语法开发。
+
 ## 2026-12-21 19:5x — 用户要求暂停：全量待办写进 issue（#1–#23），交接文档，推送
 
 **用户指令**：否决我提的可读性方案；暂停全部工作；把后面的待做事项**全量**记进 issue；该推的推到远端；

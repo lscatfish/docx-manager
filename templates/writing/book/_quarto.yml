@@ -1,0 +1,21 @@
+project:
+  type: book
+  output-dir: _book
+book:
+  title: "测量方法与复核"
+  chapters:
+    - index.qmd
+    - method.qmd
+    - results.qmd
+    - references.qmd
+lang: zh
+bibliography: sources.bib
+execute:
+  enabled: false
+format:
+  docx:
+    reference-doc: reference.docx
+    toc: false
+  html:
+    html-math-method: mathml
+    toc: true

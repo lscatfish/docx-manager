@@ -1,4 +1,14 @@
-# docx-manager
+# docx-manager · 论文写作库
+
+新稿采用 Quarto 和 Pandoc Markdown。人和 AI 共同维护章节、素材、引用与样式，Git 审阅源文件，Quarto 生成 Word。
+
+1. 先读 [edit.md](edit.md)，按任务选写法和对照图。
+2. 打开 [七组源码与成品对照](templates/format/gallery.html) 或 [Markdown 样式表](templates/format/README.md)，复制 [论文源稿](templates/writing/paper.qmd) 或 [多章骨架](templates/writing/book/README.md)，搭配 [语言模板](templates/language/README.md) 写作。
+3. 支持仓库技能的客户端可调用 [quarto-paper](.agents/skills/quarto-paper/SKILL.md)。其他编辑器直接读 edit.md 即可。
+
+以下保留早期 Python 工具的使用说明，供旧稿复现。新模板不依赖该工具。
+
+## 旧版 docxmgr
 
 > **Markdown 为唯一主稿的 Word 报告管理器。** 多人 + AI 协作写技术报告：受限 Markdown 进 Git 审核合并 → 构建成样式稳定的 DOCX/PDF → 队友用 Word 审阅 → 三方核对回收成候选补丁，人批准后合回 Markdown。
 >

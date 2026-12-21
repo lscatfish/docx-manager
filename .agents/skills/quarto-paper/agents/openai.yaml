@@ -1,0 +1,4 @@
+interface:
+  display_name: "Quarto 论文写作"
+  short_description: "按仓库样张写作、构建并核对中文技术论文的 Word 版式与交叉引用"
+  default_prompt: "使用 $quarto-paper 按 edit.md 选择样例，编辑指定章节，构建并对照检查。"

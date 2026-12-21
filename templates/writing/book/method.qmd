@@ -1,0 +1,15 @@
+# 测量方法 {#part-method}
+
+记录两次读数 $x_1$ 与 $x_2$，按 @eq-mean 计算算术平均值。图像用于标识记录类型。
+
+$$
+\bar{x}=\frac{x_1+x_2}{2}
+$$ {#eq-mean}
+
+| 对象 | 记录示意 |
+|:-----|:--------:|
+| 阶跃响应 | ![示意曲线](response.png){width=44mm} |
+
+: 记录类型与图例 {#tbl-record}
+
+文档中的公式和表格采用 Pandoc Markdown 语法 [@pandoc-manual]。

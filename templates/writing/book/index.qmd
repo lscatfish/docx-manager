@@ -1,0 +1,5 @@
+# 摘要 {.unnumbered}
+
+本文用两次读数演示测量结果的记录与复核。读数取自合成样例，仅供测试构建流程。
+
+[测量方法](method.qmd#part-method) · [结果复核](results.qmd#part-results)

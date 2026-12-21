@@ -3,6 +3,10 @@
 > 任何代理（含被压缩上下文后的自己）开工前**先读本文件，再读 `docs/work-log.md` 最新一节**，再用 `timeline_read` 看任务树。
 > 读完再动手；不要凭记忆猜状态。
 
+## 新稿入口（Quarto 论文写作库）
+
+涉及论文写作、迁移或排版时，先读 [edit.md](edit.md)，使用仓库 [quarto-paper](.agents/skills/quarto-paper/SKILL.md) 和其中的源稿与样张。新稿用 Quarto / Pandoc Markdown，按格式、写作、语言三类模板维护。禁止将下文旧版 docxmgr 的自定义语法混进新稿。真实 example 仅留在被忽略的 private 下，禁止上传。旧工具保留作回归对照。
+
 ## 1. 项目一句话
 
 **docx-manager**：独立安装、可复用的 Python 包（import 名与 CLI 名均为 `docxmgr`）。
