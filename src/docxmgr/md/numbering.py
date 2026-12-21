@@ -27,6 +27,7 @@ from .model import (
     Table,
     XRef,
     iter_inlines_with_block,
+    plain_text,
 )
 
 SUB_LETTERS = "abcdefghijklmnopqrstuvwxyz"
@@ -195,7 +196,8 @@ def number_project(
                     # 附录 H1：label 用裸字母（"A"），供 xref.app 的 "附录{label}" 用
                     counters.appendix_label
                     if (level == 1 and counters.appendix_label)
-                    else (node.label or "") + _text(node.children),
+                    # 行内片段里的文字也是标题文字：要递归展开（Span 没有自己的 text）
+                    else (node.label or "") + plain_text(node.children).replace("\n", " "),
                     part_id,
                     doc.path,
                     node.src.line_start,
@@ -351,10 +353,6 @@ def number_project(
                     )
                 )
     return result
-
-
-def _text(nodes) -> str:
-    return "".join(getattr(n, "text", "") for n in nodes)
 
 
 def xref_text(target: Target, sub: str | None, xref_cfg: dict) -> str:

@@ -4,9 +4,12 @@
 - CommonMark + table；**关闭** lheading / hr / code（缩进代码块）；
 - **开启** html 仅为了拿到 html_block / html_inline token 以便**拒绝**它们（注释与表内 <br> 除外）；
 - dollarmath 行内公式；独立公式由自定义规则拦截以支持结尾 ``{#eq:id sub}``；
-- 自定义块规则：dm_math_block、dm_caption（表/图组后的 ``: 题注``）、dm_pagebreak。
+- 自定义块规则：dm_math_block、dm_caption（表/图组后的 ``: 题注``）、dm_pagebreak；
+- 行内片段 ``[文字]{…}``（ADR 009）是自定义行内规则 dm_span，排在 link 之前。
 
-后处理（core 层之后，在 token 流上）：标题 ``{#id}``、图片属性块、图组识别。
+后处理（core 层之后，在 token 流上）：标题行末属性组、图片后紧跟的属性组、段末属性组、单元格开头属性组、
+图组识别。属性组一律用 md.attrs.split_attrs **严格切分**——切不净的花括号组不是属性，原样留在正文里
+（词法层报 MD/ATTR-SUSPECT）。
 """
 
 from __future__ import annotations
@@ -17,11 +20,15 @@ from urllib.parse import unquote
 
 from markdown_it import MarkdownIt
 from markdown_it.rules_block import StateBlock
+from markdown_it.rules_inline import StateInline
 from markdown_it.token import Token
 from mdit_py_plugins.dollarmath import dollarmath_plugin
 
+from .attrs import looks_like_attr, split_attrs
 from .model import (
+    Attrs,
     Block,
+    Cell,
     Cite,
     Code,
     CodeBlock,
@@ -43,16 +50,22 @@ from .model import (
     Raw,
     RawBlock,
     SoftBreak,
+    Span,
     Src,
     Table,
     Text,
     XRef,
+    iter_blocks,
+    plain_text,
 )
 
 ATTR_BODY = r"[^{}\n]*"
-ATTR_RE = re.compile(rf"\s*\{{({ATTR_BODY})\}}\s*$")
-ID_PATTERN = r"(?:[a-z]+:)?[A-Za-z0-9_-]+"  # "sec:overview" 或裸 slug
-HEADING_ID_RE = re.compile(rf"\s*\{{#({ID_PATTERN})\}}\s*$")
+TRAILING_ATTR_RE = re.compile(rf"(?<!\{{)\{{({ATTR_BODY})\}}[ \t]*$")  # 一段文字的末尾
+ALONE_ATTR_RE = re.compile(rf"^\s*\{{({ATTR_BODY})\}}\s*$")  # 整段文字就是一个组
+LEADING_ATTR_RE = re.compile(rf"^\s*(?<!\{{)\{{({ATTR_BODY})\}}(?!\}})")  # 一段文字的开头
+GROUP_RE = re.compile(rf"(?<!\{{)\{{({ATTR_BODY})\}}")  # 行里的每个花括号组（不嵌套）
+# 词法扫描"像属性"的组之前先掩掉的内容：行内代码与行内公式里的花括号是内容，不是写错的属性
+MASKED_INLINE_RE = re.compile(r"`[^`\n]*`|(?<!\\)\$(?!\$)[^$\n]+?\$")
 CITE_RE = re.compile(
     r"\[@((?:[A-Za-z0-9_-]+(?::[A-Za-z0-9_-]+)?(?:@[A-Za-z0-9]+)?)(?:\s*;\s*@[A-Za-z0-9_-]+)*)\]"
 )
@@ -77,6 +90,8 @@ LEX: list[tuple[str, re.Pattern[str]]] = [
     ("MD/UNSUPPORTED-FOOTNOTE", re.compile(r"\[\^[^\]]+\]")),
     ("MD/UNSUPPORTED-ENTITY", re.compile(r"&[a-zA-Z]+;|&#\d+;")),
     ("MD/UNSUPPORTED-HARD-BREAK", re.compile(r"[ ]{2,}$|\\$")),
+    # 独占一行的 {…}：只有紧跟在段落之后、且切得净的才算段落属性（_pop_para_attrs 消费掉以后，
+    # parse_markdown 会把那一行的这条词法记录拿掉）；别处出现仍是未知扩展
     ("MD/UNKNOWN-EXTENSION", re.compile(r"^\s*(:::|%%|\{[^}]*\}\s*$)")),
     # MATH/TAG-NOT-ALLOWED 不在通用扫描里：\tag 只在 $$ 块内才算"手写公式编号"（_lex_scan 的 tag_hit），
     # 行内 $…$ 里是非法 LaTeX、代码块里是文本；这样 lint 报的位置与 --fix 能修的位置完全一致（H8）
@@ -89,6 +104,7 @@ def make_parser() -> MarkdownIt:
     md = MarkdownIt("commonmark").enable("table").disable(["lheading", "hr", "code"])
     md.options["html"] = True  # 仅为捕获 html token 以便拒绝；模型层只放行注释与 <br>
     md.use(dollarmath_plugin, allow_space=False, allow_digits=False)
+    md.inline.ruler.before("link", "dm_span", _span_rule)
     md.block.ruler.before("fence", "dm_pagebreak", _pagebreak_rule, {"alt": ["paragraph"]})
     md.block.ruler.before(
         "table",
@@ -98,6 +114,54 @@ def make_parser() -> MarkdownIt:
     )
     md.block.ruler.after("table", "dm_caption", _caption_rule)
     return md
+
+
+# ---------------- 自定义行内规则 ----------------
+
+
+def _span_rule(state: StateInline, silent: bool) -> bool:
+    """行内片段 ``[文字]{…}``（ADR 009）：``]`` 后紧跟一个**合法**属性组才是片段，可嵌套。
+
+    其余情形一律不匹配，让给后面的规则或文字：
+    - ``[文字](url)``：``]`` 后是 ``(``，由 link 规则处理（本规则排在 link 之前，先问到它）；
+    - ``[@fig:x]``、``[@k1; @k2]``：没有紧跟的 ``{``，仍是 text 里的引用；
+    - ``[文字]{切不净}``：原样留在正文里，由词法报 MD/ATTR-SUSPECT。
+
+    片段内容在**自己的**行内状态里解析（与 image 解析 alt 的方式相同），产出带 children 的单个 token：
+    这样内容的边界就是方括号。dollarmath 的行内规则找闭合 ``$`` 时不看 posMax，若在同一状态里
+    续着解析，``[$a]{.hei} 与 $b$`` 会把后面的 ``$b$`` 一起吞进去。
+    """
+    src = state.src
+    start = state.pos
+    if src[start] != "[":
+        return False
+    # disableNested=False：片段里可以再套片段（内层的 "[" 是 token 的开头，不算多一层方括号）
+    label_end = state.md.helpers.parseLinkLabel(state, start, False)
+    if label_end <= start + 1:  # 没有闭括号，或空片段 []
+        return False
+    pos = label_end + 1
+    if pos >= state.posMax or src[pos] != "{":
+        return False
+    close = src.find("}", pos + 1)
+    if close < 0:
+        return False
+    body = src[pos + 1 : close]
+    if "\n" in body or "{" in body:
+        return False
+    attrs = split_attrs(body)
+    if attrs is None:
+        return False
+    if silent:
+        state.pos = close + 1
+        return True
+    children: list[Token] = []
+    state.md.inline.parse(src[start + 1 : label_end], state.md, state.env, children)
+    token = state.push("dm_span", "span", 0)
+    token.content = src[start + 1 : label_end]
+    token.children = children or None
+    token.meta["attrs"] = attrs
+    state.pos = close + 1
+    return True
 
 
 # ---------------- 自定义块规则 ----------------
@@ -200,13 +264,24 @@ def parse_markdown(text: str, *, file: str) -> Document:
     doc.lines = lines
     _lex_scan(lines, doc)
 
-    tokens = md.parse(text.replace("\r\n", "\n"))
+    env: dict = {}
+    tokens = md.parse(text.replace("\r\n", "\n"), env)
     for i, t in enumerate(tokens):
         if t.type == "heading_open":
-            _split_heading_id(tokens[i + 1], t)
+            _split_heading_attrs(tokens[i + 1], t, file)
         elif t.type == "inline" and t.children:
             _attach_trailing_attrs(t)
-    doc.blocks = _convert(tokens, file)
+        elif t.type == "dm_math_block":
+            _note_bad_math_attrs(t, doc)
+    doc.blocks = _convert(tokens, file, md, env)
+    # 词法收窄：被当作段落属性消费掉的独占一行 {…} 不再是未知扩展（ADR 009 §3.4 的第二个位置）
+    consumed = {
+        p.attrs.src.line_start
+        for p in iter_blocks(doc.blocks)
+        if isinstance(p, Para) and p.attrs is not None and p.attrs.src is not None
+    }
+    if consumed:
+        doc.lex = [e for e in doc.lex if not (e[0] == "MD/UNKNOWN-EXTENSION" and e[1] in consumed)]
     # 表格源行：markdown-it 会静默截断/补齐单元格，lint 需要原始行来数列数
     for b in doc.blocks:
         if isinstance(b, Table) and b.raw_rows is None:
@@ -214,38 +289,165 @@ def parse_markdown(text: str, *, file: str) -> Document:
     return doc
 
 
-def _attach_trailing_attrs(inline: Token) -> None:
-    """``![alt](src){#id width=..}``：markdown-it 把 ``{…}`` 留作 text 子 token；把它并入前一个 image token 的 attrs。"""
-    children = inline.children
-    for k in range(len(children) - 1, 0, -1):
-        t = children[k]
-        if t.type != "text":
-            continue
-        m = ATTR_RE.search(t.content)
-        if not m or children[k - 1].type != "image":
-            continue
-        attrs = _parse_attrs(m.group(1))
-        img = children[k - 1]
-        for key, val in attrs.items():
-            img.attrs[key] = val
-        t.content = t.content[: m.start()].rstrip()
-        if not t.content:
-            children.pop(k)
+# ---------------- 属性组：在 token 流上摘取 ----------------
 
 
-def _split_heading_id(inline: Token, heading_open: Token) -> None:
-    if not inline.children:
-        return
-    last = inline.children[-1]
-    if last.type != "text":
-        return
-    m = HEADING_ID_RE.search(last.content)
+def _trailing_attrs(text: str) -> tuple[Attrs | None, str]:
+    """一段文字末尾的合法属性组 → (属性组, 去掉它之后剩下的文字)；没有就 (None, 原文)。"""
+    m = TRAILING_ATTR_RE.search(text)
     if not m:
+        return None, text
+    attrs = split_attrs(m.group(1))
+    if attrs is None:
+        return None, text
+    return attrs, text[: m.start()].rstrip()
+
+
+def _attach_trailing_attrs(inline: Token) -> None:
+    """``![alt](src){#id width=..}``：markdown-it 把 ``{…}`` 留作 text 子 token，这里并入前一个 image token。
+
+    图片**只吃紧跟其后的那一组**，而且必须是合法属性组：切不净的留在文字里，于是这一段不再是纯图片段落，
+    报 MD/INLINE-IMAGE 而不是静默丢弃。再往后多出来的组属于段落，由 _pop_para_attrs 处理。
+    """
+    children = inline.children
+    drop: set[int] = set()
+    for k in range(len(children) - 1):
+        t = children[k]
+        nxt = children[k + 1]
+        if t.type != "image" or t.meta.get("attrs") is not None or nxt.type != "text":
+            continue
+        m = LEADING_ATTR_RE.match(nxt.content)
+        if not m:
+            continue
+        attrs = split_attrs(m.group(1))
+        if attrs is None:
+            continue
+        t.meta["attrs"] = attrs
+        _sync_image_attrs(t, attrs)
+        nxt.content = nxt.content[m.end() :]
+        if not nxt.content.strip():
+            drop.add(k + 1)
+    if drop:
+        inline.children = [c for j, c in enumerate(children) if j not in drop]
+
+
+def _sync_image_attrs(img: Token, attrs: Attrs) -> None:
+    """图片 token 上保留 id / width / height（既有代码按这些键读）；取值只认 ``键=值``，裸键 ``width`` 不算。"""
+    if attrs.id is not None:
+        img.attrs["id"] = attrs.id
+    for key in ("width", "height", "align"):
+        value = attrs.values.get(key)
+        if value is not None:
+            img.attrs[key] = value
+
+
+def _split_heading_attrs(inline: Token, heading_open: Token, file: str) -> None:
+    """标题行末的完整属性组 ``## 标题 {#sec:h2 .note numbered=false}``。
+
+    只认合法组；切不净的留在标题文字里（词法报 MD/ATTR-SUSPECT）。以前只认 ``{#id}``，
+    多写了一项就"ID 不识别还不报"。"""
+    children = inline.children
+    if not children or children[-1].type != "text":
         return
-    last.content = last.content[: m.start()].rstrip()
-    if not last.content:
-        inline.children.pop()
-    heading_open.meta["id"] = m.group(1)
+    last = children[-1]
+    attrs, rest = _trailing_attrs(last.content)
+    if attrs is None:
+        return
+    if rest:
+        last.content = rest
+    else:
+        children.pop()
+    mp = heading_open.map or [0, 1]
+    attrs.src = Src(file, mp[0] + 1, mp[1] + 1)
+    heading_open.meta["attrs"] = attrs
+    heading_open.meta["id"] = attrs.id
+
+
+def _note_bad_math_attrs(t: Token, doc: Document) -> None:
+    """``$$ … $$ {切不净}``：独立公式规则已经把花括号组从公式后面拿走了，而词法扫描又跳过公式块，
+    这里补记一条 MD/ATTR-SUSPECT——否则这个组被吞得无声无息。"""
+    body = t.meta.get("attrs") or ""
+    if body and split_attrs(body) is None:
+        end = (t.map or [0, 1])[1]
+        doc.lex.append(("MD/ATTR-SUSPECT", end, 1, "{" + body + "}"))
+
+
+def _pop_para_attrs(inline: Token) -> Attrs | None:
+    """段落属性（ADR 009 §3.4）——两个位置，都在最后一个 text 子 token 上：
+
+    1. 紧随段落之后、独占一行的 ``{…}``：CommonMark 把它当作段落的惰性延续，前一个 token 是软换行；
+    2. 段落最后一行的行末。
+
+    行内片段 / 图片自己的那一组已经被行内规则吃掉，这里看到的多出来的一组才属于段落。
+    整段只有一个花括号组的不算段落属性（独占一行的 ``{…}`` 由词法报 MD/UNKNOWN-EXTENSION）。
+    """
+    children = inline.children
+    if not children or children[-1].type != "text":
+        return None
+    first = children[0]
+    if first.type == "text" and first.content.lstrip().startswith(":"):
+        # 孤立的 ": 题注 {#tab:id}" 行是写错位置的表题，不是"段落 + 属性"：
+        # 交给 STRUCT/CAPTION-DETACHED 去报，别把 {#tab:id} 当成段落的属性组摘走
+        return None
+    last = children[-1]
+    m = ALONE_ATTR_RE.fullmatch(last.content)
+    if m and len(children) >= 2 and children[-2].type == "softbreak":
+        attrs = split_attrs(m.group(1))
+        if attrs is not None:
+            del children[-2:]  # 组，连同它前面的软换行
+            return attrs
+    attrs, rest = _trailing_attrs(last.content)
+    if attrs is None:
+        return None
+    if rest:
+        last.content = rest
+    elif len(children) == 1:
+        return None
+    else:
+        children.pop()
+    return attrs
+
+
+def _para(open_tok: Token, inline: Token, file: str) -> Para:
+    """段落：先摘掉段末属性（两个位置），再把剩下的子 token 转成行内节点。"""
+    src = _src(open_tok, file)
+    attrs = _pop_para_attrs(inline)
+    if attrs is not None:
+        # 组在段落的最后一行（独占一行时也是最后一行）
+        attrs.src = Src(file, src.line_end - 1, src.line_end)
+    return Para(src=src, children=_inlines(inline.children or [], src=src), attrs=attrs)
+
+
+# ---------------- 词法扫描 ----------------
+
+
+def _suspect_groups(line: str) -> list[tuple[int, str]]:
+    """ "像属性但不是合法属性组"的花括号组（ADR 009 §3.5）→ [(列下标, 片段)]。
+
+    三处会提示：紧跟在 ``]`` 之后的（片段写法的特征）；行末且带特征的（含 ``=`` / ``:`` 或以 ``.`` 开头）；
+    单元格开头且带特征的（``| {colspan:2} …``）。特征只在"切不净"时才算——合法的属性组不在这里报，
+    它要么被某个位置消费掉、由位置校验报 MD/ATTR-*，要么是写错了位置的合法组，由对应的结构规则报。
+    整行就是一个花括号组的不提示：那是 MD/UNKNOWN-EXTENSION（error），一件事只报一条。
+    行内代码与行内公式先掩掉：``a[i]{j}``、``$x_{i}$`` 是内容，不是写错的属性。
+    """
+    masked = MASKED_INLINE_RE.sub(lambda m: " " * len(m.group(0)), line)
+    out: list[tuple[int, str]] = []
+    for m in GROUP_RE.finditer(masked):
+        body = m.group(1)
+        if split_attrs(body) is not None:
+            continue
+        before = masked[: m.start()]
+        after_bracket = before.endswith("]")
+        if not looks_like_attr(body):
+            if after_bracket:
+                out.append((m.start(), line[m.start() : m.end()]))
+            continue
+        whole_line = not before.strip() and not masked[m.end() :].strip()
+        at_line_end = not masked[m.end() :].strip()
+        at_cell_start = before.rstrip().endswith("|")
+        if not whole_line and (at_line_end or after_bracket or at_cell_start):
+            out.append((m.start(), line[m.start() : m.end()]))
+    return out
 
 
 def _lex_scan(lines: list[str], doc: Document) -> None:
@@ -291,6 +493,8 @@ def _lex_scan(lines: list[str], doc: Document) -> None:
             m = pat.search(s)
             if m:
                 doc.lex.append((rid, idx, m.start() + 1, stripped[:60]))
+        for col, snippet in _suspect_groups(s):
+            doc.lex.append(("MD/ATTR-SUSPECT", idx, col + 1, snippet[:60]))
 
 
 # ---------------- token → 模型 ----------------
@@ -332,19 +536,21 @@ def _split_trailing_caption_line(inline: Token) -> str | None:
     return last[1:].strip()
 
 
-def _convert(tokens: list[Token], file: str) -> list[Block]:
+def _convert(tokens: list[Token], file: str, md: MarkdownIt, env: dict) -> list[Block]:
     out: list[Block] = []
     i = 0
     n = len(tokens)
     while i < n:
         t = tokens[i]
         if t.type == "heading_open":
+            src = _src(t, file)
             out.append(
                 Heading(
-                    src=_src(t, file),
+                    src=src,
                     level=int(t.tag[1:]),
                     id=t.meta.get("id"),
-                    children=_inlines(tokens[i + 1].children or []),
+                    children=_inlines(tokens[i + 1].children or [], src=src),
+                    attrs=t.meta.get("attrs"),
                 )
             )
             i += 3
@@ -355,31 +561,35 @@ def _convert(tokens: list[Token], file: str) -> list[Block]:
             caption_text: str | None = None
             if len(lines) >= 2 and lines[-1].strip().startswith(":"):
                 # 仅当前面的每一行都是单独的图片时才认定为图组
-                if all(_re_parse_image_line(ln) for ln in lines[:-1]):
+                if all(_re_parse_image_line(ln, md) for ln in lines[:-1]):
                     caption_text = lines[-1].strip()[1:].strip()
                     image_lines = lines[:-1]
                 else:
                     image_lines = None
             else:
-                image_lines = lines if all(_re_parse_image_line(ln) for ln in lines) else None
+                image_lines = lines if all(_re_parse_image_line(ln, md) for ln in lines) else None
             if image_lines is not None:
                 figs = []
                 start_line = _src(t, file).line_start
                 for k, ln in enumerate(image_lines):
-                    img = _re_parse_image_line(ln)
+                    img = _re_parse_image_line(ln, md)
                     figs.append(_figure(img, Src(file, start_line + k, start_line + k + 1)))
                 if caption_text is not None or len(figs) > 1:
-                    cap_children: list[Token] = []
-                    attrs: dict = {}
+                    attrs: Attrs | None = None
                     end = start_line + len(image_lines) + (1 if caption_text is not None else 0)
+                    cap_src = Src(file, end - 1, end)
+                    cap_children: list[Token] = []
                     if caption_text is not None:
-                        cap_children = make_parser().parseInline(caption_text)[0].children or []
+                        cap_children = md.parseInline(caption_text, env)[0].children or []
                         attrs = _pop_attrs(cap_children)
+                        if attrs is not None:
+                            attrs.src = cap_src
                     grp = FigureGroup(
                         src=Src(file, start_line, end),
-                        id=attrs.get("id"),
-                        caption=_inlines(cap_children),
+                        id=attrs.id if attrs else None,
+                        caption=_inlines(cap_children, src=cap_src),
                         items=figs,
+                        caption_attrs=attrs,
                     )
                     for f in figs:
                         f.group = grp
@@ -388,29 +598,44 @@ def _convert(tokens: list[Token], file: str) -> list[Block]:
                     out.append(figs[0])
                 i += 3
             else:
-                out.append(Para(src=_src(t, file), children=_inlines(tokens[i + 1].children or [])))
+                out.append(_para(t, inline, file))
                 i += 3
         elif t.type == "dm_caption":
             if t.meta.get("for") == "table":
                 for b in reversed(out):
                     if isinstance(b, Table):
-                        cap_children = make_parser().parseInline(t.content)[0].children or []
+                        cap_children = md.parseInline(t.content, env)[0].children or []
                         attrs = _pop_attrs(cap_children)
-                        b.caption = _inlines(cap_children)
-                        b.caption_src = _src(t, file)
-                        if attrs.get("id"):
-                            b.id = attrs["id"]
+                        cap_src = _src(t, file)
+                        if attrs is not None:
+                            attrs.src = cap_src
+                            if attrs.id:
+                                b.id = attrs.id
+                        b.caption = _inlines(cap_children, src=cap_src)
+                        b.caption_src = cap_src
+                        b.caption_attrs = attrs
                         break
             else:
                 out.append(RawBlock(src=_src(t, file), raw=": " + t.content, kind="orphan_caption"))
             i += 1
         elif t.type == "table_open":
-            tbl, i = _table(tokens, i, file)
+            tbl, i = _table(tokens, i, file, md, env)
             out.append(tbl)
         elif t.type in ("dm_math_block", "math_block"):
-            attrs = _parse_attrs(t.meta.get("attrs", "")) if t.type == "dm_math_block" else {}
+            src = _src(t, file)
+            attrs = None
+            if t.type == "dm_math_block" and t.meta.get("attrs"):
+                attrs = split_attrs(t.meta["attrs"])
+            if attrs is not None:
+                attrs.src = Src(file, src.line_end - 1, src.line_end)
             out.append(
-                Equation(src=_src(t, file), id=attrs.get("id"), latex=t.content, sub="sub" in attrs)
+                Equation(
+                    src=src,
+                    id=attrs.id if attrs else None,
+                    latex=t.content,
+                    sub=bool(attrs and attrs.flags.get("sub")),
+                    attrs=attrs,
+                )
             )
             i += 1
         elif t.type in ("bullet_list_open", "ordered_list_open"):
@@ -444,28 +669,32 @@ def _convert(tokens: list[Token], file: str) -> list[Block]:
 
 
 def _figure(img: Token, s: Src) -> Figure:
-    attrs = dict(img.attrs or {})
-    src_path = unquote(attrs.get("src", ""))
+    attrs = img.meta.get("attrs")
+    if attrs is not None:
+        attrs.src = s
+    values = attrs.values if attrs else {}
     return Figure(
         src=s,
-        id=attrs.get("id"),
-        caption=_inlines(img.children or []),
-        src_path=src_path,
-        width=attrs.get("width"),
-        height=attrs.get("height"),
+        id=attrs.id if attrs else None,
+        caption=_inlines(img.children or [], src=s),
+        src_path=unquote(img.attrGet("src") or ""),
+        width=values.get("width"),
+        height=values.get("height"),
+        align=values.get("align"),
+        attrs=attrs,
     )
 
 
-def _re_parse_image_line(line: str) -> Token | None:
+def _re_parse_image_line(line: str, md: MarkdownIt) -> Token | None:
     """一行 ``[前缀文字] ![alt](src){attrs}``（图片前可有子图标号文字）→ image token；否则 None。
-    前缀文字（如"（a）输入"）并入 alt 作为子图题。"""
+    前缀文字（如"（a）输入"）并入 alt 作为子图题。行末的 ``{…}`` 若切不净，整行不算图片行。"""
     stripped = line.strip()
     m = re.search(r"!\[([^\]]*)\]\(([^)\s]+)(\s+\"[^\"]*\")?\)\s*(\{[^{}\n]*\})?\s*$", stripped)
     if not m:
         return None
     prefix = stripped[: m.start()].strip()
     alt = (prefix + " " + m.group(1)).strip() if prefix else m.group(1)
-    sub = make_parser().parse(f"![{alt}]({m.group(2)})\n")
+    sub = md.parse(f"![{alt}]({m.group(2)})\n")
     if (
         len(sub) == 3
         and sub[1].type == "inline"
@@ -474,50 +703,59 @@ def _re_parse_image_line(line: str) -> Token | None:
     ):
         img = sub[1].children[0]
         if m.group(4):
-            for key, val in _parse_attrs(m.group(4)[1:-1]).items():
-                img.attrs[key] = val
+            attrs = split_attrs(m.group(4)[1:-1])
+            if attrs is None:
+                return None
+            img.meta["attrs"] = attrs
+            _sync_image_attrs(img, attrs)
         return img
     return None
 
 
-def _pop_attrs(children: list[Token]) -> dict:
-    """从 inline 子 token 末尾拆 ``{#id k=v}``。"""
-    if not children:
-        return {}
-    last = children[-1]
-    if last.type != "text":
-        return {}
-    m = ATTR_RE.search(last.content)
-    if not m:
-        return {}
-    last.content = last.content[: m.start()].rstrip()
-    if not last.content:
+def _pop_attrs(children: list[Token]) -> Attrs | None:
+    """题注末尾的属性组 ``{#tab:id}``：从 inline 子 token 末尾摘掉合法组（切不净的不动，留在题注文字里）。"""
+    if not children or children[-1].type != "text":
+        return None
+    attrs, rest = _trailing_attrs(children[-1].content)
+    if attrs is None:
+        return None
+    if rest:
+        children[-1].content = rest
+    else:
         children.pop()
-    return _parse_attrs(m.group(1))
+    return attrs
 
 
-def _parse_attrs(s: str) -> dict:
-    out: dict = {}
-    for part in re.findall(
-        rf"#{ID_PATTERN}|[A-Za-z_][A-Za-z0-9_]*(?:=\"[^\"]*\"|=[^\s}}]+)?|[A-Za-z0-9_-]+", s
-    ):
-        if part.startswith("#"):
-            out["id"] = part[1:]
-        elif "=" in part:
-            k, v = part.split("=", 1)
-            out[k] = v.strip('"')
-        else:
-            out[part] = True
-    return out
+def _cell(tok: Token, s: Src, md: MarkdownIt, env: dict) -> Cell:
+    """单元格：开头可带一个属性组 ``{colspan=2 valign=top} 文字``（ADR 009 / 010）。
+
+    在**原始内容**上切，不在 inline 子 token 上切：花括号里若混进行内标记（``{.a*b*c}``），
+    子 token 会被切碎，逐 token 找不到完整的组。切掉之后，剩余内容重新走一遍行内解析。
+    """
+    attrs = None
+    m = LEADING_ATTR_RE.match(tok.content)
+    if m:
+        attrs = split_attrs(m.group(1))
+        if attrs is not None:
+            attrs.src = s
+            rest = tok.content[m.end() :].lstrip()
+            out: list[Token] = []
+            if rest:
+                md.inline.parse(rest, md, env, out)
+            tok.children = out
+    return Cell(attrs=attrs, children=_inlines(tok.children or [], src=s))
 
 
-def _table(tokens: list[Token], i: int, file: str) -> tuple[Table, int]:
+def _table(tokens: list[Token], i: int, file: str, md: MarkdownIt, env: dict) -> tuple[Table, int]:
     t = tokens[i]
     aligns: list[str | None] = []
-    thead: list[list[list[Inl]]] = []
-    tbody: list[list[list[Inl]]] = []
+    thead: list[list[Cell]] = []
+    tbody: list[list[Cell]] = []
     current = thead
-    row: list[list[Inl]] = []
+    row: list[Cell] = []
+    row_line = (t.map or [0, 0])[
+        0
+    ]  # 当前行在源文件里的行号（0-based）：单元格属性组的诊断报到这一行
     j = i + 1
     while tokens[j].type != "table_close":
         tk = tokens[j]
@@ -533,35 +771,40 @@ def _table(tokens: list[Token], i: int, file: str) -> tuple[Table, int]:
                     if "left" in al
                     else None
                 )
-            row.append(_inlines(tokens[j + 1].children or []))
+            row.append(_cell(tokens[j + 1], Src(file, row_line + 1, row_line + 2), md, env))
             j += 3
             continue
         if tk.type == "tr_close":
             current.append(row)
             row = []
+            row_line += 1
         elif tk.type == "thead_close":
             current = tbody
+            row_line += 1  # 表头与表体之间隔着一行 |---|---|
         j += 1
     # CommonMark 表格规则会把紧随其后的 ": 题注 {#id}" 行吞成一行正文（首格 ":" 开头、其余格空）。
     # 这里把它剥出来作为 caption，而不是让 dm_caption 规则处理（它在 table 之后运行，拿不到机会）。
     caption: list[Inl] | None = None
     caption_src: Src | None = None
     cap_id: str | None = None
+    caption_attrs: Attrs | None = None
     ncols = len(aligns)
     if tbody:
         last = tbody[-1]
-        first_cell = "".join(getattr(c, "text", "") for c in last[0]) if last and last[0] else ""
-        rest_empty = all(not c for c in last[1:])
+        first_cell = plain_text(last[0].children) if last and last[0] else ""
+        rest_empty = all(not c.children for c in last[1:])
         if len(last) == ncols and first_cell.startswith(":") and rest_empty:
             tbody.pop()
             content = first_cell[1:].strip()
-            cap_children = make_parser().parseInline(content)[0].children or []
-            attrs = _pop_attrs(cap_children)
-            caption = _inlines(cap_children)
-            cap_id = attrs.get("id")
+            cap_children = md.parseInline(content, env)[0].children or []
+            caption_attrs = _pop_attrs(cap_children)
             # 源行：表格 map 的末行
             mp = t.map or [0, 0]
             caption_src = Src(file, mp[1], mp[1] + 1)
+            caption = _inlines(cap_children, src=caption_src)
+            if caption_attrs is not None:
+                caption_attrs.src = caption_src
+                cap_id = caption_attrs.id
     tbl = Table(
         src=_src(t, file),
         id=cap_id,
@@ -570,6 +813,7 @@ def _table(tokens: list[Token], i: int, file: str) -> tuple[Table, int]:
         header=thead,
         aligns=aligns,
         rows=tbody,
+        caption_attrs=caption_attrs,
     )
     return tbl, j + 1
 
@@ -596,7 +840,7 @@ def _list(tokens: list[Token], i: int, file: str, *, ordered: bool) -> tuple[Lis
             cur.append(nested)
             continue
         if tk.type == "paragraph_open":
-            cur.append(Para(src=_src(tk, file), children=_inlines(tokens[j + 1].children or [])))
+            cur.append(_para(tk, tokens[j + 1], file))
             j += 3
             continue
         if tk.type == "fence":
@@ -618,12 +862,12 @@ def _quote(tokens: list[Token], i: int, file: str) -> tuple[Quote, int]:
     while tokens[j].type != "blockquote_close":
         tk = tokens[j]
         if tk.type == "paragraph_open":
-            items.append(Para(src=_src(tk, file), children=_inlines(tokens[j + 1].children or [])))
+            items.append(_para(tk, tokens[j + 1], file))
         j += 1
     return Quote(src=_src(tokens[i], file), items=items), j + 1
 
 
-def _inlines(children: list[Token], *, in_table: bool = False) -> list[Inl]:
+def _inlines(children: list[Token], *, in_table: bool = False, src: Src | None = None) -> list[Inl]:
     out: list[Inl] = []
     stack: list[list[Inl]] = [out]
     for t in children:
@@ -655,6 +899,21 @@ def _inlines(children: list[Token], *, in_table: bool = False) -> list[Inl]:
         elif t.type == "link_close":
             if len(stack) > 1:
                 stack.pop()
+        elif t.type == "dm_span":
+            attrs = t.meta.get("attrs")
+            if attrs is None:  # 不该发生：规则只在切得净时产出 dm_span
+                stack[-1].append(Raw(raw=f"[{t.content}]", kind=t.type))
+                continue
+            if attrs.src is None:
+                attrs.src = src  # 行内 token 不带行号：片段的诊断报到所属块
+            if CITE_RE.fullmatch(f"[{t.content}]"):
+                # 整个片段就是一个引用（[@fig:a]{.hei}）：按引用处理，不能把引用降成普通文字
+                inner: list[Inl] = []
+                _emit_text(inner, f"[{t.content}]")
+                children = inner
+            else:
+                children = _inlines(t.children or [], src=src)
+            stack[-1].append(Span(attrs=attrs, children=children))
         elif t.type == "image":
             stack[-1].append(Raw(raw=f"![{t.content}]({t.attrGet('src')})", kind="inline_image"))
         elif t.type == "html_inline":

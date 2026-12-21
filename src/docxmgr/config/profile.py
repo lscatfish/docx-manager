@@ -8,6 +8,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from ..diagnostics import Collector, Diagnostic, Location
+from ..md.attrs import VARIANT_KINDS, VARIANT_NAME_RE
 from ..rules import Level, LevelLocked, get, parse_level, resolve_level
 from .common import ROLE_DEF
 from .schema import (
@@ -29,6 +30,16 @@ OVERRIDE_RULE = Table(
     {"level": Enum(("error", "warn", "info", "off")), "params": Table({}, closed=False)}
 )
 TERM_GROUPS = ListOf(Table({"preferred": Str(required=True), "aliases": ListOf(Str())}))
+
+# 命名变体（ADR 009）：稿子里的 ``.名字`` 指到模板里的一个样式。
+# kind 决定它能用在哪：paragraph = 段落 / 标题；character = 行内片段。
+VARIANT = Table(
+    {
+        "kind": Enum(VARIANT_KINDS, required=True),
+        "style": Str(required=True),  # 模板里的样式名
+        "description": Str(),
+    }
+)
 
 NUMBERED = Table(
     {
@@ -96,6 +107,9 @@ PROFILE_SCHEMA = FileSchema(
             Table({"pattern": Str(required=True), "field": Bool(default=True)}), key_pattern=None
         ),
         "styles": DictOf(Str(), key_pattern=None),  # 语义样式键 → 模板样式名
+        "variants": DictOf(
+            VARIANT, key_pattern=VARIANT_NAME_RE
+        ),  # 命名变体：.名字 → kind + 模板样式
         "layout": Table(
             {
                 "figure_max_width_mm": Int(10, 300, default=150),

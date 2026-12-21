@@ -127,7 +127,7 @@ def test_br_allowed_only_as_linebreak_node():
     doc = parse_markdown("| a |\n|---|\n| 甲<br>乙 |\n", file="t.md")
     t = doc.blocks[0]
     assert isinstance(t, Table)
-    assert isinstance(t.rows[0][0][1], LineBreak)
+    assert isinstance(t.rows[0][0].children[1], LineBreak)
 
 
 # ---------- 图与图组 ----------
@@ -196,7 +196,7 @@ def test_table_caption_columns_and_aligns():
     assert t.id == "tab:data" and _text(t.caption) == "实测数据"
     assert t.aligns == ["center", "left", "right"]
     assert len(t.header) == 1 and len(t.rows) == 1 and len(t.rows[0]) == 3
-    assert _text(t.rows[0][2]) == "25.0"
+    assert _text(t.rows[0][2].children) == "25.0"
 
 
 def test_table_caption_not_swallowed_when_table_has_more_rows():
@@ -215,7 +215,7 @@ def test_table_cell_with_inline_math_and_strong():
     src = "| 参数 | 值 |\n|---|---|\n| $K_p$ | **2.5** |\n"
     t = parse_markdown(src, file="t.md").blocks[0]
     cell0, cell1 = t.rows[0]
-    assert isinstance(cell0[0], Math) and isinstance(cell1[0], Emph)
+    assert isinstance(cell0.children[0], Math) and isinstance(cell1.children[0], Emph)
 
 
 # ---------- 公式 ----------

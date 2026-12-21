@@ -88,7 +88,11 @@ for rid, title, desc in [
 for rid, title, desc, kw in _rows(
     [
         ("MD/RAW-HTML", "原始 HTML", "除 <!-- 注释 --> 外的原始 HTML 不支持", {}),
-        ("MD/UNKNOWN-EXTENSION", "未知扩展标记", ":::、独占一行的 {…} 等未登记扩展", {}),
+        (
+            "MD/UNKNOWN-EXTENSION",
+            "未知扩展标记",
+            ":::、%%、出现在白名单之外位置的 {…}（紧随段落、被当作段落属性的 {…} 行除外）",
+        ),
         ("MD/UNSUPPORTED-FOOTNOTE", "脚注不支持", "[^…] 语法不支持", {}),
         ("MD/UNSUPPORTED-STRIKE", "删除线不支持", "~~ 语法不支持", {}),
         ("MD/UNSUPPORTED-HR", "水平线不支持", "--- / *** 水平线不支持", {}),
@@ -145,6 +149,54 @@ for rid, title, desc, kw in _rows(
             "![[path]] 为旧拼法，应写 ![题注](path)",
             # 不可自动修：改写需要题注文字与稳定 ID，二者都无法从路径确定（H8：只做确定性修订）
             {"category": "LEGACY", "layer": "project", "fixable": False},
+        ),
+    ]
+):
+    _r(rid, title, desc, **kw)
+
+# ---------------- MD/ATTR：属性语法（ADR 009 §4）----------------
+# 全部不可 --fix：改成什么要人判断（换哪个变体、值该是多少）。
+for rid, title, desc, kw in _rows(
+    [
+        (
+            "MD/ATTR-UNKNOWN-KEY",
+            "属性键不适用",
+            "键 / #id / 变体不在该位置的属性白名单里（如图片上写 float=right、段落末尾写 style=compact）",
+        ),
+        (
+            "MD/ATTR-BAD-VALUE",
+            "属性值不合法",
+            "值不符合单位 / 范围 / 枚举要求（size 4–96 磅、line 必须带 pt 或 x、color 六位十六进制等）",
+        ),
+        (
+            "MD/ATTR-UNKNOWN-VARIANT",
+            "未声明的命名变体",
+            ".名字 没有在 profile 的 [variants] 里声明",
+            {"layer": "profile"},
+        ),
+        (
+            "MD/ATTR-VARIANT-KIND",
+            "变体种类不符",
+            "段落类变体用在行内片段上，或字符类变体用在段落 / 标题上",
+            {"layer": "profile"},
+        ),
+        (
+            "MD/ATTR-FONT-UNKNOWN",
+            "字体不在模板里",
+            "font / font_latin / font_eastasia 指定的字体不在基准模板的字体集合里（拼写错误，或模板外的字体）",
+            {"default": Severity.WARN},
+        ),
+        (
+            "MD/ATTR-EXPLICIT",
+            "使用了显式格式键",
+            "行内片段或段落写了显式格式键（font / size / bold / align / line …）；团队规范里有的格式建议用命名变体",
+            {"default": Severity.INFO},
+        ),
+        (
+            "MD/ATTR-SUSPECT",
+            "像属性但写错了",
+            "花括号组像属性（紧跟 ] 之后，或行末且含 = / : / 以 . 开头）但切不成合法的项；已按文字处理",
+            {"default": Severity.WARN},
         ),
     ]
 ):
@@ -747,6 +799,14 @@ ACTIVE_NOW = {
     "MD/UNSUPPORTED-HR",
     "MD/UNSUPPORTED-INLINE",
     "MD/UNSUPPORTED-STRIKE",
+    # 阶段 7：属性语法（ADR 009；md/attrs.py + lint._attr_rules，build 也报）
+    "MD/ATTR-UNKNOWN-KEY",
+    "MD/ATTR-BAD-VALUE",
+    "MD/ATTR-UNKNOWN-VARIANT",
+    "MD/ATTR-VARIANT-KIND",
+    "MD/ATTR-FONT-UNKNOWN",
+    "MD/ATTR-EXPLICIT",
+    "MD/ATTR-SUSPECT",
     "STRUCT/DUP-ID",
     "TEXT/TRAILING-SPACE",
     "XREF/UNKNOWN-KIND",
