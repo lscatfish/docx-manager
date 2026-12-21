@@ -59,6 +59,6 @@ uv run ruff check . && uv run ruff format --check .
   `office` 标记的用例（在子进程里跑真实 CLI）在这类环境 skip。装了 Office 的机器上全部走真实转换。
 - 另有 4 个 `word` 标记的真实渲染测试需桌面版 Word（`uv run pytest -m word`），默认不跑。
 - 持续集成：`.github/workflows/ci.yml`（ubuntu × Python 3.11 / 3.14 + windows × 3.14）。GitHub 托管 runner 上没有 Office / Word，
-  所以那里是"桩 + skip"；真实公式转换与 Word 版面要在装了 Office 的机器上验证（见 `docs/open-questions.md` Q34）。
+  所以那里是"桩 + skip"；真实公式转换与 Word 版面要在装了 Office 的机器上验证（见 `docs/open-questions.md` Q36）。
 - 许可证：暂为私有（见 `docs/open-questions.md` Q08）。
 - 本仓库不含任何比赛/队伍/私有工程内容；`docs/stage-0/` 的勘察档案公开发布前需脱敏。
