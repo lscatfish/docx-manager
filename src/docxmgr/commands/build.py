@@ -78,15 +78,7 @@ def run(ns: argparse.Namespace) -> int:
             "；".join(u for u in result.unverified if u.startswith("PDF 渲染"))
             or "渲染后端未给出原因"
         )
-        c.add(
-            Diagnostic(
-                "BUILD/PDF-FAILED",
-                get("BUILD/PDF-FAILED").default,
-                f"要求了 --pdf 但 PDF 未生成：{why}",
-                expected="安装 Word（Windows）或 LibreOffice 并在 PATH 里；或 --backend 指定",
-                location=Location(part="<environment>"),
-            )
-        )
+        c.add(pdf_failed_diagnostic(why))
     emit(
         c,
         fmt=ns.format,
@@ -129,6 +121,18 @@ def run(ns: argparse.Namespace) -> int:
             note(ns, f"耗时：{format_stages(result.timings)}")
     # 有 error 时退出 1；产物是否写出取决于 --keep-going（H9）
     return DIAGNOSTICS if failed else OK
+
+
+def pdf_failed_diagnostic(reason: str) -> Diagnostic:
+    """`--pdf` 要求了 PDF 却没出来的那条诊断。`build` 与 `verify --build --pdf` 共用：两个命令对
+    "要了 PDF 而没出"必须是同一种说法、同一个级别（error → 退出 1）。"""
+    return Diagnostic(
+        "BUILD/PDF-FAILED",
+        get("BUILD/PDF-FAILED").default,
+        f"要求了 --pdf 但 PDF 未生成：{reason}",
+        expected="安装 Word（Windows）或 LibreOffice 并在 PATH 里；或 --backend 指定",
+        location=Location(part="<environment>"),
+    )
 
 
 def _unused(*_):  # pragma: no cover
