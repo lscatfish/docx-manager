@@ -1,8 +1,13 @@
+import sys
 from pathlib import Path
 
 import pytest
 from docx import Document
-from tools.word_report import prepare
+
+sys.path.insert(
+    0, str(Path(__file__).resolve().parents[1] / ".agents/skills/quarto-paper/scripts")
+)
+from word_report import prepare
 
 
 def example(path, reference="图1.3"):

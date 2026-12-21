@@ -1,104 +1,21 @@
 [project]
-name = "docx-manager"
-version = "0.2.0"
-description = "Markdown 为唯一主稿的 Word 报告管理器：受限 Markdown → DOCX/PDF，含校验、资产清单与 Word 来稿回收"
-readme = "README.md"
+name = "quarto-paper"
+version = "0.1.0"
 requires-python = ">=3.11"
-license = { text = "Proprietary" }
-authors = [{ name = "lscatfish" }]
-keywords = ["docx", "word", "markdown", "report", "technical-report", "omml"]
-classifiers = [
-  "Development Status :: 3 - Alpha",
-  "Environment :: Console",
-  "Intended Audience :: Science/Research",
-  "Natural Language :: Chinese (Simplified)",
-  "Programming Language :: Python :: 3",
-  "Programming Language :: Python :: 3 :: Only",
-  "Programming Language :: Python :: 3.11",
-  "Programming Language :: Python :: 3.12",
-  "Programming Language :: Python :: 3.13",
-  "Programming Language :: Python :: 3.14",
-  "Topic :: Text Processing :: Markup :: Markdown",
-  "Topic :: Text Processing :: Markup :: LaTeX",
-]
-dependencies = [
-  "markdown-it-py>=3.0",
-  "mdit-py-plugins>=0.4",
-  "python-docx>=1.1.2",
-  "lxml>=5.2",
-  "latex2mathml>=3.7",
-  "pillow>=11",
-  "pdfplumber>=0.11",
-  "pypdf>=5",
-  "tomli-w>=1.0",
-]
+dependencies = ["python-docx>=1.1.2,<2"]
 
 [project.optional-dependencies]
-# Windows 桌面版 Word 后端（字段刷新 / 目录更新 / PDF 导出）。非必需；缺失时相关步骤明确标"未验"。
 word = ["pywin32>=310; sys_platform == 'win32'"]
-# SVG → PNG 后备转换（原生 SVG 嵌入必须带 PNG 后备给不支持 asvg 的渲染器）
-svg = ["resvg-py>=0.5"]
-# PDF 页数/页图（verify 的 PDF 级验收）
-pdf = ["pypdfium2>=4"]
-all = ["docx-manager[word,svg,pdf]"]
-
-[project.scripts]
-docxmgr = "docxmgr.cli:main"
-
-[project.urls]
-Homepage = "https://github.com/lscatfish/docx-manager"
-
-[build-system]
-requires = ["uv_build>=0.12.0,<0.13.0"]
-build-backend = "uv_build"
-
-[tool.uv.build-backend]
-module-name = "docxmgr"
-module-root = "src"
 
 [dependency-groups]
-dev = [
-  "pytest>=8.3",
-  "pytest-cov>=6",
-  "ruff>=0.9",
-  # 放 dev 组而非仅 extra：`uv run` 默认同步 dev 组，保证本机 Word 后端测试随环境可用。
-  "pywin32>=310; sys_platform == 'win32'",
-  # 开发期需要全部可选后端跑真实渲染核对
-  "resvg-py>=0.5",
-  "pypdfium2>=4",
-]
+dev = ["pytest>=8", "ruff>=0.11"]
 
-[tool.ruff]
-line-length = 100
-target-version = "py311"
-src = ["src", "tests"]
-extend-exclude = ["examples/**/build", ".scratch"]
-
-[tool.ruff.lint]
-select = ["E", "F", "W", "I", "UP", "B", "C4", "SIM", "RUF", "PGH", "T20"]
-ignore = [
-  "E501",   # 行宽由 formatter 管；中文注释常超长
-  "T20",    # CLI 工具必然 print
-  "SIM108", # 三目表达式不一定更清晰
-  "RUF001", # 中文全角标点（，。：（）等）不是"易混淆字符"
-  "RUF002",
-  "RUF003",
-]
-
-[tool.ruff.lint.per-file-ignores]
-"tests/*" = ["B011"]
+[tool.uv]
+package = false
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = "-q -ra --strict-markers -m 'not word'"
-pythonpath = ["."]
-markers = [
-  "word: 需要 Windows 桌面版 Word（COM）；不在普通 CI 运行",
-  "libreoffice: 需要 LibreOffice headless",
-  "office: 需要桌面版 Microsoft Office 的 MML2OMML.XSL（真实公式转换）或在子进程里跑真实 CLI；没有 Office 的环境 skip（见 tests/conftest.py）",
-  "slow: 较慢的测试",
-]
-filterwarnings = ["error"]
 
-[tool.coverage.run]
-source = ["docxmgr"]
+[tool.ruff]
+target-version = "py311"
+extend-exclude = ["private", ".scratch"]

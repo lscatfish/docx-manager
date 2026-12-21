@@ -1,0 +1,22 @@
+---
+title: "数据处理流程"
+lang: zh
+format:
+  docx:
+    reference-doc: reference.docx
+    toc: false
+execute:
+  enabled: false
+---
+
+**摘要**　本例演示如何引用一张本地矢量图，说明输入、处理和输出之间的关系。
+
+# 处理方法 {#sec-process}
+
+如 @fig-flow 所示，程序接收两次读数，计算算术平均值并输出结果。
+
+![从输入到输出的数据流](flow.svg){#fig-flow width=110mm fig-alt="输入经处理得到输出，箭头从左指向右"}
+
+# 结果复核 {#sec-check}
+
+两次合成读数为12 mm和14 mm。按 @fig-flow 中的处理顺序，输出为13 mm。该算例仅用于检验流程。

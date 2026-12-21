@@ -1,0 +1,61 @@
+# 从一个能跑的例子开始
+
+在准备写稿的工作目录执行，使用 Python 3.11+ 和 Quarto CLI。下面假定 Skill 放在 `.agents/skills/quarto-paper`，安装在其他位置时只替换这段路径。每个示例从同一个工作目录独立开始。目录已经存在就换新名字。无需编辑 Skill 本身。
+
+## 单篇论文
+
+```sh
+python .agents/skills/quarto-paper/scripts/start.py paper demo-paper
+cd demo-paper
+quarto render paper.qmd --to docx --no-execute
+```
+
+打开 paper.docx。先找“计算公式”和“转速响应”，检查公式编号、图题和后文引用。[源稿](../templates/writing/paper.qmd) 中的模板路径在创建时会调整为本地 reference.docx。[对照图片](../templates/format/README.md) 展示了段落、字符和公式样式。
+
+**练习**　把图题改成“给定转速变化后的响应”，保留 `#fig-response`，重新构建。正文中的 `@fig-response` 应仍指向该图。实际项目中还要根据事实改正文、坐标、图源和结论。
+
+## 多人分章
+
+```sh
+python .agents/skills/quarto-paper/scripts/start.py book demo-book
+cd demo-book
+quarto render --no-execute
+```
+
+检查 _book 下的 DOCX 和 index.html。顺着 [方法章](../templates/writing/book/method.qmd) 和 [结果章](../templates/writing/book/results.qmd) 核对公式、表格和章节链接。文献由 [sources.bib](../templates/writing/book/sources.bib) 提供。
+
+**练习**　甲在 method.qmd 添加新的记录行，乙在 results.qmd 引用 `@tbl-record`。合并后在项目根构建整本。只渲染 results.qmd 无法验证前一章的目标。增加章节时同时修改 `_quarto.yml`。引用键按内容命名，避免用章节序号做键。
+
+## SVG 流程图
+
+[查看 Word 中的图形、题注与页码](../templates/format/preview/word-flow.png)
+
+```sh
+python .agents/skills/quarto-paper/scripts/start.py svg demo-svg
+cd demo-svg
+quarto render flow.qmd --to docx --no-execute
+```
+
+[源稿](flow.qmd) 配套 [原图](flow.svg)。核对三个框、两条箭头、图题和下文引用。width 控制纸面尺寸。若提示缺少 rsvg-convert，核对 DOCX 中是否保留 SVG、目标阅读器能否显示。记录兼容风险，不另存位图替换原图。
+
+## 生成带分节的交付稿
+
+以单篇为例，回到最初的工作目录。Windows 桌面 Word 和 uv 可用时执行下面一行，输出需使用新文件名。
+
+```sh
+uv run .agents/skills/quarto-paper/scripts/word_report.py demo-paper/paper.docx demo-paper/final.docx --header "转速响应试验" --word
+```
+
+打开 final.docx 和 final.pdf。封面无页码，摘要为 I，目录为 II，正文从 1 起。对照 [交付条件](../edit.md#word-交付)。没有桌面 Word 时可省略 `--word`，此时只生成待更新域的 DOCX。
+
+## 一次真实任务应该怎样交接
+
+给 AI 的请求示例
+
+> 只改结果章。把方法章中同一工况的两次读数列出来并计算均值，引用原表。不要改公式键。给我修改文件、成稿和未验证事项。
+
+预期处理方式
+
+1. 打开目标表，确认它是否真的有两次读数。示例中的表仅有记录类型和示意曲线，两次读数写在结果段。不能说读数来自该表。
+2. 保留“12 mm 和 14 mm 的算术平均值为13 mm”，把表引用放在说明曲线用途的句子旁。若要求从表取数，明确指出缺少对应数据表。
+3. 构建整本，检查链接与数值，报告实际核查过的输出。

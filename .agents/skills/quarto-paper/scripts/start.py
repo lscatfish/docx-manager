@@ -1,0 +1,61 @@
+"""Create a standalone synthetic Quarto example. Never overwrite an existing project."""
+
+import argparse
+from pathlib import Path
+from shutil import copyfile
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def create(mode: str, dest: Path):
+    writing = ROOT / "templates/writing"
+    sources = {"reference.docx": ROOT / "templates/format/reference.docx"}
+    if mode == "paper":
+        sources.update(
+            {
+                "paper.qmd": writing / "paper.qmd",
+                "response.png": writing / "response.png",
+            }
+        )
+    elif mode == "book":
+        for name in (
+            "_quarto.yml",
+            "index.qmd",
+            "method.qmd",
+            "results.qmd",
+            "references.qmd",
+            "sources.bib",
+        ):
+            sources[name] = writing / "book" / name
+        sources["response.png"] = writing / "response.png"
+    elif mode == "svg":
+        for name in ("flow.qmd", "flow.svg"):
+            sources[name] = ROOT / "examples" / name
+    else:
+        raise ValueError(mode)
+    for path in sources.values():
+        if not path.is_file() or path.is_symlink():
+            raise ValueError(f"缺少可信的模板文件 {path}")
+    dest.mkdir(parents=True, exist_ok=False)
+    for name, path in sources.items():
+        target = dest / name
+        if name == "paper.qmd":
+            text = path.read_text("utf-8").replace(
+                "../format/reference.docx", "reference.docx"
+            )
+            target.write_text(text, encoding="utf-8", newline="\n")
+        else:
+            copyfile(path, target)
+    (dest / ".gitignore").write_text(
+        ".quarto/\n_book/\n*_files/\n*.docx\n!reference.docx\n*.pdf\n*.html\n~$*\n",
+        encoding="utf-8",
+    )
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("mode", choices=["paper", "book", "svg"])
+    parser.add_argument("directory", type=Path)
+    args = parser.parse_args()
+    create(args.mode, args.directory)
+    print(args.directory.resolve())
