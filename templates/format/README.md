@@ -1,5 +1,13 @@
 # Word 样式与渲染对照
 
+需要分节页码时，参照 [Word 交付命令](../../edit.md#word-交付)。以下三张来自桌面 Word，使用同一份 paper.qmd。
+
+| 摘要 | 自动目录 | 章节页眉、题注与引用 |
+|---|---|---|
+| ![摘要](preview/word-report-2.png) | ![目录](preview/word-report-3.png) | ![正文](preview/word-report-5.png) |
+
+## 基础模板
+
 [下载 reference.docx](reference.docx) · [单篇源稿](../writing/paper.qmd) · [多章源稿](../writing/book/README.md) · [编辑规约](../../edit.md)
 
 样图来自实际构建的 DOCX，经 LibreOffice 导出 PDF 后按页渲染。页面是 A4，四边20 mm，装订线10 mm。中文字体按下表，西文默认 Times New Roman。字体和分页以指定交付环境为准。

@@ -41,6 +41,22 @@ quarto render --no-execute
 
 多章输出在 _book。预览可在工作副本运行 `quarto preview --no-execute`。单独指定一种输出格式可能清掉其他产物。不要在 _book 存唯一副本。
 
+### Word 交付
+
+使用本库的单篇或多章模板，保留 DOCX 的 `toc: false`，避免 Quarto 将第二份目录插到摘要之前。按封面、摘要、正文顺序写。摘要使用一级标题“摘要”或以“摘要”开头的独立段落，正文各章用一级标题。不要手写 Word 目录。图表题注、公式和交叉引用按上文写入主稿，由 Quarto 在渲染时更新。每次修改后重新构建。
+
+从仓库根执行下列命令，输入为前一步新生成的单节 DOCX。示例假定单篇产物位于 .scratch/writing。只处理自己构建且可信的文档。输出使用新名称，放在 Quarto 输出目录外。
+
+```sh
+uv run --extra word python tools/word_report.py .scratch/writing/paper.docx .scratch/交付稿.docx --header "转速响应试验" --word
+```
+
+使用 Windows 桌面 Word 时，`--word` 会更新域、分页、保存 DOCX 并导出同名 PDF。封面无页码，摘要和目录用大写罗马数字，正文从 1 开始。目录列出一至三级标题。页眉距顶 16 mm，正文页眉右侧取当前章名，居中页脚距底 15 mm。无桌面 Word 时省略 `--word`，只生成含域的 DOCX，须在 Word 中更新全部域和整个目录后核对分页。
+
+仅旧稿迁移可加 `--legacy-captions`。适用于独立 Caption 段落，首个文字片段仅含“图1.1”“表1.2”“附图A.1”等唯一键，正文用同一键且不可跨样式拆分。章号来自键，章内序号由 Word SEQ 按出现顺序生成，正文 REF 指向原对象。跨章移动要同步更换键和所有引用。勿与 Quarto 自动题注混用。原稿编号有跳号时须核查映射。
+
+对照 [摘要 I](templates/format/preview/word-report-2.png)、[目录 II](templates/format/preview/word-report-3.png)、[正文第 2 页](templates/format/preview/word-report-5.png)。重新打开成稿后，检查目录页码与目标标题、图表与题注、跳转目标和页眉章节。
+
 | 交付检查 | 阻止通过的情况 |
 |---|---|
 | 源稿与 Git 差异 | 遗留占位符、虚构来源、私有素材误入公共模板、无关重排 |

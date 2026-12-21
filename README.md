@@ -5,6 +5,7 @@
 1. 先读 [edit.md](edit.md)，按任务选写法和对照图。
 2. 打开 [七组源码与成品对照](templates/format/gallery.html) 或 [Markdown 样式表](templates/format/README.md)，复制 [论文源稿](templates/writing/paper.qmd) 或 [多章骨架](templates/writing/book/README.md)，搭配 [语言模板](templates/language/README.md) 写作。
 3. 支持仓库技能的客户端可调用 [quarto-paper](.agents/skills/quarto-paper/SKILL.md)。其他编辑器直接读 edit.md 即可。
+4. 需要封面、罗马页码、自动目录和随章变化的页眉时，按 [Word 交付步骤](edit.md#word-交付) 生成 DOCX 和 PDF。可查看[目录样张](templates/format/preview/word-report-3.png)。
 
 以下保留早期 Python 工具的使用说明，供旧稿复现。新模板不依赖该工具。
 
