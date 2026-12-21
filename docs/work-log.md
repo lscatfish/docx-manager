@@ -5,6 +5,29 @@
 
 ---
 
+## 2026-12-21 14:03 — 第一波中途发现（可用性线 s7-usability 汇报 + 云端核对）
+
+- **Python 下限定为 3.11**：3.11 / 3.12 / 3.13 / 3.14 各自独立 venv 实测都是 283 passed（junit 交叉核对）；3.10 做不了
+  （`enum.StrEnum`、`tomllib` 是 3.11 才有）。3.14 专属的 `except A, B:` 共 **6 处**（我之前只数到 5 处——
+  grep 模式只匹配两个类型的写法，漏了 `assets.py:141` 的四类型），由 ruff 在 `target-version = "py311"` 下自己报出来。
+- **没有 Office 的机器上，默认测试集 61 failed / 222 passed**（子代理用 pytest 插件把本机 Office / Word / LibreOffice 藏起来模拟托管 runner，实测）。
+  根因两条：① `render/document.py:122` 每次 build 无条件 `MathConverter()`，公式转换依赖 Office 自带的 `MML2OMML.XSL`
+  ——**没有公式的文档在无 Office 的机器上也构建失败**，这是产品缺陷不只是测试问题；② `render/math.py:15` 顶层 `import winreg`，
+  **Linux 上 `import docxmgr.cli` 直接 ModuleNotFoundError**。
+- **云端 CI 三次全红**（我核过 `gh run`）：仓库里原有 `.github/workflows/ci.yml`（阶段 1 写的，从没跑过），建远端后我三次
+  push 各触发一次——`76a2513` / `a495dd7` / `6857fed`，run 50735659261 / 50736822136 / 50737226417。失败步 pytest，
+  日志成片 `ModuleNotFoundError: No module named 'winreg'`，与②一致；"Word 渲染 CI"job 因没有带标签的 runner 被 skip。
+- **归档转录可能有假 0**：`docs/stage-6/tools/second_project.py:172` 的 `\\bREF\\b` 匹配的是"字面反斜杠 + b"，
+  `docs/stage-6/second-project.md` 里的"REF 域 0"不可信。处理：合入后在 main 上修正则、重跑生成器、核对新旧数字，再订正 stage-6 文档。
+
+**给这条线的方向调整（已发）**：测试桩只在找不到 XSL 时启用并加"XSL 在时走真实转换器"的测试；产品侧 `MathConverter` 改惰性
+（无公式文档无 Office 也能构建，有公式才报带位置的 `MATH/NO-BACKEND`）；WSL 里不许全局装任何东西（H1/H4）。
+**新任务 `e6-math-backend`**：公式转换不依赖本机 Office（ADR 003 规划过的 pandoc 兜底 / 纯 Python 路径，先查证再选）。
+
+**教训（待并入 AGENTS §6）**：建了远端就等于打开了 CI——原仓库里躺着的工作流会在第一次 push 就跑；推之前先看 `git ls-files .github`。
+
+---
+
 ## 2026-12-21 13:37 — 用户拍板"对账里不存在的全部支持"；云端私有仓库已建；阶段 7 开工
 
 **用户 13:27 原话要点**：① 确认行内写法 `[文字]{格式}`（一大段宋体里换几个字黑体），"还想调字体，必须支持"；
