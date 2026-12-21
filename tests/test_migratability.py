@@ -12,6 +12,8 @@ import tempfile
 import zipfile
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -37,7 +39,9 @@ def _clean_env() -> dict:
     return env
 
 
+@pytest.mark.office
 def test_fresh_env_wheel_only_init_lint_build():
+    """子进程里跑真实 CLI：conftest 的公式桩管不到这里，骨架正文带公式，所以需要真的 Office（见 conftest）。"""
     whl = _wheel()
     base = Path(tempfile.mkdtemp(prefix="docxmgr-mig-"))
     venv = base / "venv"

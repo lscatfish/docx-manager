@@ -79,7 +79,7 @@ D:\code\docx-manager
 
 | 决策 | 选择 | 理由摘要 |
 |------|------|----------|
-| Python / 管理 | Python 3.14 + uv 0.12 | 用户指定 3.14 |
+| Python / 管理 | 开发用 Python 3.14 + uv 0.12（`.python-version`）；包要求 **>= 3.11**（ruff `target-version = "py311"`，CI 矩阵 ubuntu × 3.11 / 3.14 + windows × 3.14） | 用户指定 3.14 为开发版本；下限 3.11 是逐版本实测的最低可用版本，再低没有 `enum.StrEnum` / `tomllib`（Q01） |
 | 发行名 / import / CLI | `docx-manager` / `docxmgr` / `docxmgr` | 短、无歧义 |
 | 三层 | 通用包 `src/docxmgr`；profile `profiles/*.toml`（声明式）；项目实例 `document.toml` + Markdown | 见 docs/decisions/001 |
 | Markdown 方言 | CommonMark + 受限扩展（表格、front matter、数学、属性），AST 检查，正则只查词法 | 待阶段 0 勘察后定 |

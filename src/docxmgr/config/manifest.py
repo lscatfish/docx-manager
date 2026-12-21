@@ -299,7 +299,7 @@ def _resolve_in_root(root: Path, rel: str) -> Path | None:
     try:
         target = (root / p).resolve()
         target.relative_to(root)
-    except ValueError, OSError:
+    except (ValueError, OSError):
         return None
     return target
 

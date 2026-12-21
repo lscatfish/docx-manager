@@ -4,17 +4,22 @@
 #   “Word 渲染 CI 单独跑；普通 CI 至少跑 AST、规则、引用、合并 fixture 和结构检查。”
 #
 # 落实为两个 job：
-#   tests        普通 CI。ubuntu-latest，不依赖任何渲染后端，必须保持绿色。
-#                跑全部不带 `word` 标记的 pytest 用例——AST、规则、引用、合并 fixture、
-#                结构检查随对应阶段的测试落地后自动纳入，不需要改本文件。
-#   word-render  Word 渲染 CI。windows-latest，`needs: tests`，只跑带 `word` 标记的用例，
-#                验证的是**真实 Word 版面**（COM：字段刷新、目录、PDF 导出）。这类检查在
-#                Linux 上跑不了，也不能拿纯 XML 或 LibreOffice 预览代替（ADR 005），所以单独成 job。
+#   tests        普通 CI，必须保持绿色。矩阵刻意小（私有仓库按分钟计费，Windows 按 2 倍）：
+#                ubuntu-latest × [Python 下限, 3.14] + windows-latest × [3.14]。
+#                跑全部不带 `word` 标记的用例——AST、规则、引用、合并 fixture、结构检查都在里面。
+#   word-render  Word 渲染 CI。只跑带 `word` 标记的用例，验证的是**真实 Word 版面**（COM：字段刷新、
+#                目录、PDF 导出）。Linux 跑不了，也不能拿纯 XML 或 LibreOffice 预览代替（ADR 005）。
 #
-# Action 版本（2026-12-20 对照各仓库 release 核对）：
-#   - astral-sh/setup-uv@v6 基于 node20，而 GitHub 已宣布于 2026-09-23 从托管 runner 移除
-#     node20，不能再用；大版本浮动标签只到 v7，v8 起只有完整版本标签，这里钉 v10.4.2。
-#   - actions/upload-artifact@v4 同为 node20，用 v7。
+# 托管 runner（ubuntu-latest / windows-latest）上没有桌面版 Office、Word、LibreOffice，所以普通 CI 里：
+#   - 公式转换用的是 tests/conftest.py 的桩（pytest 报告头会写“公式后端：桩”），真实 XSLT 转换只在
+#     装了 Office 的机器上验证；
+#   - `office` 标记的用例（在子进程里跑真实 CLI）skip，`-ra` 会把名单和原因打进日志。skip = 未验证，不是通过。
+#   全量真实验证（含 Word 渲染）需要一台装了 Office / Word 的 self-hosted Windows runner，见 word-render。
+#
+# Action 版本（2026-12-21 用 `gh api repos/<owner>/<repo>/releases` 逐一核对）：
+#   astral-sh/setup-uv v10.4.2（钉提交哈希，官方文档的写法；`gh api repos/astral-sh/setup-uv/git/ref/tags/v10.4.2`）
+#   actions/checkout v7.0.1、actions/upload-artifact v7.0.2（用大版本浮动标签 v7）。
+#   以前钉的 node20 版本（setup-uv@v6、upload-artifact@v4）已从托管 runner 移除，不能回退。
 
 name: CI
 
@@ -24,33 +29,60 @@ on:
   pull_request:
   workflow_dispatch:
 
+# 同一分支上新的推送取消还没跑完的旧运行（省分钟；旧提交的结果以最新一次为准）
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
 # 最小权限：只需读取仓库内容
 permissions:
   contents: read
 
+env:
+  PYTHONIOENCODING: utf-8
+  PYTHONUTF8: "1"
+
 jobs:
   tests:
-    name: 普通 CI（ruff / pytest / build）
-    runs-on: ubuntu-latest
+    name: tests (${{ matrix.os }} / Python ${{ matrix.python-version }})
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 15
+    strategy:
+      # 各条腿都跑完再汇总：三个版本的结果要能分别当证据
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            python-version: "3.11" # 与 pyproject.toml 的 requires-python 下限一致；改下限时两处一起改
+          - os: ubuntu-latest
+            python-version: "3.14"
+          - os: windows-latest
+            python-version: "3.14"
     steps:
       - name: 检出仓库
         uses: actions/checkout@v7
 
-      - name: 安装 uv
-        uses: astral-sh/setup-uv@v10.4.2
+      - name: 安装 uv 并选定 Python 版本
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
-          enable-cache: true
           # 与 pyproject.toml 的 build-system（uv_build>=0.12.0,<0.13.0）对齐；升级 uv 时两处一起改。
           version: "0.12.x"
+          # 覆盖 .python-version（3.14 是开发版本，不是 CI 要测的全部版本）
+          python-version: ${{ matrix.python-version }}
+          enable-cache: true
+          cache-suffix: ${{ runner.os }}-py${{ matrix.python-version }}
+          cache-python: true
 
-      - name: 安装 Python 3.14
-        run: uv python install 3.14
+      - name: 安装该版本的 Python
+        run: uv python install ${{ matrix.python-version }}
 
       - name: 安装依赖
-        # `word` extra 只有 pywin32，且带 `sys_platform == 'win32'` 标记：在 Linux 上解析为空，
-        # 是空操作，不会报错。两个 job 用同一条命令，以后改 extra 名时两处一起暴露。
-        run: uv sync --extra word
+        # --locked：uv.lock 与 pyproject.toml 不一致就失败（忘了提交 uv.lock 是最常见的"本地过、CI 不过"）。
+        # word extra 只有带 sys_platform == 'win32' 标记的 pywin32，dev 组里已经有了，不必再加。
+        run: uv sync --locked
+
+      - name: 确认解释器版本
+        run: uv run python -c "import sys, platform; print(sys.version); print(platform.platform())"
 
       - name: ruff 静态检查
         run: uv run ruff check .
@@ -59,12 +91,17 @@ jobs:
         run: uv run ruff format --check .
 
       - name: pytest
-        run: uv run pytest -q
+        # 不再叠加 `-q`：pyproject 的 addopts 已经是 `-q -ra`，再加一层成了 -qq，pytest 就不打印
+        # "N passed, M skipped" 汇总行，也就看不到 skip 的名单与原因。
+        run: uv run pytest
 
       - name: 构建 wheel 与 sdist
+        # 只在一条腿上做（产物与操作系统无关）：验证打包没坏。不做任何发布（AGENTS.md H17）。
+        if: matrix.os == 'ubuntu-latest' && matrix.python-version == '3.14'
         run: uv build
 
       - name: 上传 dist/
+        if: matrix.os == 'ubuntu-latest' && matrix.python-version == '3.14'
         uses: actions/upload-artifact@v7
         with:
           name: "dist-${{ github.sha }}"
@@ -75,14 +112,19 @@ jobs:
     name: Word 渲染 CI（真实 Word 版面）
     # 必过：tests 绿了才跑；本 job 失败则整个工作流失败。
     needs: tests
-    runs-on: windows-latest
+    # GitHub 托管的 windows runner 不带桌面版 Word，本 job 在那里只能得到一串 skip（= 未验证），
+    # 白白消耗按 2 倍计费的 Windows 分钟。所以默认不跑：在仓库 Settings → Secrets and variables →
+    # Actions → Variables 里设 WORD_RENDER_RUNNER = 那台装了 Office / Word 的 self-hosted Windows runner
+    # 的标签（单个标签名，给 runner 配一个专属标签），本 job 才会在它上面运行。
+    if: ${{ vars.WORD_RENDER_RUNNER != '' }}
+    runs-on: ${{ vars.WORD_RENDER_RUNNER }}
     timeout-minutes: 30
     steps:
       - name: 检出仓库
         uses: actions/checkout@v7
 
       - name: 安装 uv
-        uses: astral-sh/setup-uv@v10.4.2
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           enable-cache: true
           version: "0.12.x"
@@ -90,25 +132,28 @@ jobs:
       - name: 安装 Python 3.14
         run: uv python install 3.14
 
-      - name: 安装依赖（Windows 上 word extra 会装上 pywin32）
-        run: uv sync --extra word
+      - name: 安装依赖（Windows 上 dev 组会装上 pywin32）
+        run: uv sync --locked
 
-      - name: Word 渲染用例（pytest -m word；阶段 2 起有真实用例）
+      - name: Word 渲染用例（pytest -m word）
         shell: pwsh
-        # pytest 在“选中 0 个用例”时退出码为 5（no tests ran）。阶段 1 仓库里还没有带
-        # `word` 标记的用例，这不是失败：只把 5 当通过并打一条 notice。
-        # 其余退出码（1 用例失败、2 被中断、3 内部错误、4 命令行错误）照常让本 job 失败——
-        # 所以不用 continue-on-error，那会连同真实失败一起放行。
-        #
-        # 注意：GitHub 托管的 windows 镜像不带桌面版 Word。阶段 2 真实用例落地时二选一：
-        #   (a) 把本 job 的 runs-on 换成装了 Word 的 self-hosted Windows runner；
-        #   (b) 用例在 Word 不可用时 pytest.skip，并在报告里明确列为“未验证”（ADR 005），
-        #       不允许把 skip 当成通过。
+        # pytest 退出码：0 全过；5 没有选中任何用例；1 有失败；2 被中断；3 内部错误；4 命令行错误。
+        # 只把 5 当通过并打一条 notice；其余照常让本 job 失败——所以不用 continue-on-error。
+        # 用例在没有 Word 的 runner 上会 pytest.skip：退出码是 0，但 skip ≠ 通过，这里显式打成 warning
+        # 并写进步骤摘要（ADR 005：未验证不等于通过）。
         run: |
-          uv run pytest -q -m word -rs
+          $lines = uv run pytest -m word -rs 2>&1 | Tee-Object -Variable captured
           $code = $LASTEXITCODE
+          $text = $captured -join "`n"
           if ($code -eq 5) {
-            Write-Host "::notice::没有带 word 标记的用例（pytest 退出码 5）；阶段 2 起有真实用例"
+            Write-Host "::notice::没有带 word 标记的用例（pytest 退出码 5）"
             exit 0
           }
-          exit $code
+          if ($code -ne 0) { exit $code }
+          if ($text -match '(\d+) skipped') {
+            $msg = "Word 渲染未验证：$($Matches[1]) 条用例因 runner 上没有桌面版 Word 而 skip（skip ≠ 通过）"
+            Write-Host "::warning::$msg"
+          } else {
+            $msg = "Word 渲染：" + (($text -split "`n" | Where-Object { $_ -match '\d+ passed' } | Select-Object -Last 1) -join '')
+          }
+          Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value $msg

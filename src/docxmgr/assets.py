@@ -157,7 +157,7 @@ def project_fonts(project, *, theme: bool = False) -> set[str]:
             if theme:
                 fonts |= _theme_fonts(z, xml)
             return fonts
-    except OSError, KeyError, AttributeError, zipfile.BadZipFile:
+    except (OSError, KeyError, AttributeError, zipfile.BadZipFile):
         # BadZipFile 不是 OSError 的子类：模板 .docx 是 LFS 指针 / 被截断时 zipfile 抛它。
         # 以前没接住，lint 直接崩（退出 5）。读不到字体就不判 SVG 字体（没有依据）。
         return set()
