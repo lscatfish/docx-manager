@@ -3,7 +3,7 @@ name = "docx-manager"
 version = "0.2.0"
 description = "Markdown 为唯一主稿的 Word 报告管理器：受限 Markdown → DOCX/PDF，含校验、资产清单与 Word 来稿回收"
 readme = "README.md"
-requires-python = ">=3.14"
+requires-python = ">=3.11"
 license = { text = "Proprietary" }
 authors = [{ name = "lscatfish" }]
 keywords = ["docx", "word", "markdown", "report", "technical-report", "omml"]
@@ -12,6 +12,11 @@ classifiers = [
   "Environment :: Console",
   "Intended Audience :: Science/Research",
   "Natural Language :: Chinese (Simplified)",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3 :: Only",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
   "Programming Language :: Python :: 3.14",
   "Topic :: Text Processing :: Markup :: Markdown",
   "Topic :: Text Processing :: Markup :: LaTeX",
@@ -65,7 +70,7 @@ dev = [
 
 [tool.ruff]
 line-length = 100
-target-version = "py314"
+target-version = "py311"
 src = ["src", "tests"]
 extend-exclude = ["examples/**/build", ".scratch"]
 

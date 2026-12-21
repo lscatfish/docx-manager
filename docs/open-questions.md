@@ -5,7 +5,7 @@
 
 | # | 问题 | 保守选择 / 现状 | 状态 |
 |---|------|-----------------|------|
-| Q01 | `requires-python >= 3.14` 会排除 3.12/3.13 环境（如 DigitalTwin 自己的 .venv） | 用户明确要 3.14；uv 可自动拉 3.14 解释器，不构成障碍。试点在本仓库 `.venv` 中运行、只读访问 DigitalTwin | [x] |
+| Q01 | `requires-python >= 3.14` 会排除 3.12/3.13 环境（如 DigitalTwin 自己的 .venv） | 2026-12-21 放宽为 **>= 3.11**。实测：3.11.15 / 3.12.13 / 3.13.15 / 3.14.7 各建独立 venv（`UV_PROJECT_ENVIRONMENT` + `uv sync --python X`），改动前基线逐版本都是 283 passed, 4 deselected；依赖集合四版本完全相同（29 个包、版本一致，都有 wheel）。为此给 6 处 3.14 才合法的 `except A, B:` 加括号，并把 ruff `target-version` 改成 `py311`（否则 UP 规则会再把括号去掉）。不再往下：代码用了 `enum.StrEnum` / `tomllib`（3.11 才有），3.10 已 EOL。`.python-version` 仍是 3.14（用户指定的开发版本） | [x] |
 | Q02 | 标题稳定 ID 写法：行末 `{#sec:id}`（自定义后处理）还是标题上方块属性行（mdit `attrs_block`） | 选行末 `{#id}`：与图 `{#fig:}` 一致、少一行 | [x] |
 | Q03 | 图组/子图 v1 支持深度 | v1：连续多个 Figure 视为图组，子题 `(a)` `(b)` 写在图题文字里；不做自动子图编号与并排布局 | [ ] |
 | Q04 | 无渲染后端时目录为空（仅域） | 构建成功但 build.json 标 `toc_refreshed=false`，`verify` 报 warn；交付构建要求 `--require pdf:word` | [ ] |

@@ -9,12 +9,19 @@
 - 阶段报告：[阶段 0 勘察](docs/stage-0/README.md) · [阶段 1](docs/stage-1/README.md) · [阶段 2](docs/stage-2/README.md) · [阶段 3](docs/stage-3/README.md) · [阶段 4](docs/stage-4/README.md) · [阶段 5](docs/stage-5/README.md) · [阶段 6 试点与推广](docs/stage-6/README.md)
 - 代理操作手册（硬约束与工作流）：[AGENTS.md](AGENTS.md) · [工作日志](docs/work-log.md)
 
-## 安装（uv，Python 3.14）
+## 安装（拉仓库 + uv，Python ≥ 3.11）
 
 ```bash
-uv sync                 # 开发环境（含 pytest/ruff）
-uv build                # 出 wheel 到 dist/
+git clone https://github.com/lscatfish/docx-manager.git
+cd docx-manager
+uv sync                 # 建环境（含 pytest/ruff）；本机没有仓库指定的 Python 3.14 时 uv 会自己下载
 ```
+
+- 不发 PyPI 包，这是唯一的安装方式：拉下仓库、`uv sync`，下面的命令都通过 `uv run docxmgr …` 运行（私有仓库，需要访问权限）。
+- **Python ≥ 3.11**（3.11 / 3.12 / 3.13 / 3.14 逐版本实测全绿）。仓库用 `.python-version` 固定开发版本 3.14；
+  要在别的版本里用（例如把本仓库当路径依赖放进 3.12 的环境），`uv sync --python 3.12` 即可。
+- 公式转换依赖桌面版 Microsoft Office 自带的 `MML2OMML.XSL`（不随仓库分发）：没有它的机器上，
+  **没有公式的文档照常构建**；有公式会报带位置的 `MATH/NO-BACKEND`，按提示设置 `DOCXMGR_MML2OMML_XSL`。
 
 ## 5 分钟上手
 

@@ -112,7 +112,7 @@ def _git_state(root: Path) -> tuple[str | None, bool | None]:
             timeout=10,
         )
         return commit, bool(r2.stdout.strip())
-    except OSError, subprocess.TimeoutExpired:
+    except (OSError, subprocess.TimeoutExpired):
         return None, None
 
 
@@ -914,7 +914,7 @@ def _pages_from_build_record(root: Path, project) -> int | None:
         return None
     try:
         return json.loads(rec.read_text(encoding="utf-8")).get("pages")
-    except OSError, ValueError:
+    except (OSError, ValueError):
         return None
 
 

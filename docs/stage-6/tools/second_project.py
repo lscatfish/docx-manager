@@ -167,9 +167,15 @@ def main() -> int:
     for title, cmd, tail, rc, dt in log:
         L.append(f"| {title} | `{cmd}` | {rc} | {dt:.1f}s | `{tail[:90]}` |")
     L.append("")
+    # 正则先算好再进 f-string：f-string 的表达式部分里出现反斜杠是 Python 3.12+ 才有的语法，
+    # 而本仓库的 Python 下限是 3.11（ruff invalid-syntax）。
+    # 2026-12-21 修正：以前写的是 raw 串里的 `\\bREF\\b`——那是"字面反斜杠 + b"，域代码里从不出现，
+    # 所以归档的 second-project.md 里"REF 域 0"是假 0。现在 `\b` 是词边界：数的是 instrText 文本里
+    # 独立成词的 REF（PAGEREF / NOTEREF 不算）。归档转录不要手改，也不要为此重跑本脚本。
+    refs = len(re.findall(r"<w:instrText[^>]*>[^<]*\bREF\b", doc))
     L.append(
         f"产物：DOCX {docx.stat().st_size / 1e3:.0f} KB，PDF {pdf.stat().st_size / 1e3:.0f} KB，Word 渲染 **{pages} 页**；"
-        f"公式 {doc.count('<m:oMath>')}，图 {sum(n.startswith('word/media/') for n in z.namelist())}，REF 域 {len(re.findall(r'<w:instrText[^>]*>[^<]*\\bREF\\b', doc))}。"
+        f"公式 {doc.count('<m:oMath>')}，图 {sum(n.startswith('word/media/') for n in z.namelist())}，REF 域 {refs}。"
     )
     L.append(
         "环境里没有仓库：`src/`、`examples/`、`.git` 都不存在；`PYTHONPATH` 清空。库与 example 分开、库可独立迁移（H15）。"
