@@ -150,7 +150,7 @@ def project_fonts(project) -> set[str]:
     }
 
 
-_GLOB_CACHE: dict[tuple[str, int, int], list] = {}
+_GLOB_CACHE: dict[tuple[str, str], list] = {}
 
 
 def _attr_glob_to_regex(pattern: str) -> re.Pattern[str]:
@@ -200,21 +200,22 @@ def _lfs_patterns(ga: Path) -> list[tuple[re.Pattern[str], bool]]:
 
     `-filter` 取消：git 的语义是后面的规则覆盖前面的，所以两边都要收、由调用方取最后一个匹配的。
     以前只收含 filter=lfs 的行——用户先全局开 LFS、再对某个文件 `-filter`，工具仍建议拉取。
-    按文件（路径 + 大小 + mtime）缓存。
+    按（路径 + 文件内容）缓存。
+
+    缓存键里**必须**有内容，不能只靠（大小 + 修改时间）：同一份 ``.gitattributes`` 被原地改写成
+    大小相同、内容不同的版本时，在 Windows 上两次写入可能落在同一个时间戳刻度里，三个键全相同，
+    缓存会把上一版的解析结果当成本次的——实测 6000 次里 1436 次给出相反的结论。
+    读文本很便宜，贵的是逐行编译正则。
     """
     try:
-        st = ga.stat()
-        key = (str(ga), st.st_size, st.st_mtime_ns)
+        text = ga.read_text(encoding="utf-8", errors="replace")
     except OSError:
         return []
+    key = (str(ga), text)
     cached = _GLOB_CACHE.get(key)
     if cached is None:
-        try:
-            lines = ga.read_text(encoding="utf-8", errors="replace").splitlines()
-        except OSError:
-            return []
         cached = []
-        for line in lines:
+        for line in text.splitlines():
             rule = line.split("#", 1)[0].strip()
             if not rule:
                 continue
