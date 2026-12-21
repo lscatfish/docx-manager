@@ -1,6 +1,10 @@
 from __future__ import annotations
 
+import re
+import zipfile
 from pathlib import Path
+
+import pytest
 
 from docxmgr.cli import main
 from docxmgr.diagnostics import Severity
@@ -196,6 +200,39 @@ def test_init_cjk_title_gets_dated_id_and_latin_unchanged(tmp_path: Path):
     ) == 1
     init_project(tmp_path / "b", title="Sensor Report", language="en")
     assert 'id = "sensor-report"' in (tmp_path / "b" / "document.toml").read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("language", ["zh", "en"])
+def test_init_leaves_no_unresolved_placeholder(tmp_path: Path, language: str):
+    """骨架里不带 .tmpl 后缀的示例文字（front/abstract.md）曾带 `{{title}}`，而 init 只替换 .tmpl 文件：
+    占位符原样写进项目，再原样进了 DOCX（work-log 2026-12-21 13:15）。
+    现在示例文字里不再放占位符（标题里若有"中英文之间的空格"，替换进示例句会让刚 init 的项目
+    lint 就报 TEXT/SPACE-ZH-EN）。"""
+    title = "Markdown 宽度" if language == "zh" else "Sensor Report"
+    assert _run(["init", str(tmp_path), "--title", title, "--language", language]) == 0
+    # 模板规格里的页眉 / 页脚占位符是有意保留的：{{page}} 由 template build 换成页码域，
+    # {{part}} / {{chapter}} 由渲染时按节替换（template/build.py、render/document.py）。
+    # 除此之外，生成的任何文本文件都不该再带 {{…}}。
+    by_design = {"templates/base.toml": {"{{page}}", "{{part}}"}}
+    leftovers: dict[str, list[str]] = {}
+    scanned: list[str] = []
+    for p in sorted(tmp_path.rglob("*")):
+        if not p.is_file() or p.suffix == ".docx":  # base.docx 是二进制产物，下面另行检查
+            continue
+        rel = p.relative_to(tmp_path).as_posix()
+        scanned.append(rel)
+        found = set(re.findall(r"\{\{[^{}]*\}\}", p.read_text(encoding="utf-8")))
+        if found - by_design.get(rel, set()):
+            leftovers[rel] = sorted(found)
+    # 扫描面里确实有出过问题的文件——否则下面的断言失败不了
+    assert "front/abstract.md" in scanned and "document.toml" in scanned
+    assert leftovers == {}
+    # 症状那一端也卡住：构建出来的正文里不能有占位符；标题本身要进得了正文（封面 / 标题）
+    assert _run(["-C", str(tmp_path), "build"]) == 0
+    with zipfile.ZipFile(next((tmp_path / "build").glob("*.docx"))) as z:
+        body = z.read("word/document.xml").decode("utf-8")
+    assert "{{" not in body
+    assert title in body
 
 
 # ---------- 子代理第二轮实测发现的缺陷（回归）----------
