@@ -1,35 +1,40 @@
-# Quarto 论文写作 Skill
+# quarto-paper 配置说明
 
-**[论文规范与国标原文（离线全文）](论文规范与国标原文.md)** · [三线表与四线表](.agents/skills/quarto-paper/templates/format/preview/book-sample-3.png) · [黑色跨章引用](.agents/skills/quarto-paper/templates/format/preview/book-sample-4.png)
+`quarto-paper` 是一个 Skill。团队用 Git 管理分章源稿、原图和文献，再由 Quarto 合成 Word 和 HTML。Word/PDF 是交付文件，不是多人同时编辑的源稿。
 
-团队用 Git 管理可读的 Quarto Markdown、文献和原图。Quarto 负责排版及引用，桌面 Word 可进一步生成分节页码、目录和 PDF。
+## 1. 环境与安装
 
-**直接复制 [.agents/skills/quarto-paper](.agents/skills/quarto-paper) 整个目录即可使用。** 支持 Skill 的客户端调用 `$quarto-paper`。其他 AI 从 [SKILL.md](.agents/skills/quarto-paper/SKILL.md) 开始。所有运行资源都在该目录内。
+| 要做的事 | 需要安装 |
+| --- | --- |
+| 创建项目，合成 DOCX 或 HTML | Python 3.11+、Quarto CLI；本仓库用 Quarto 1.11.9 验证 |
+| 使用中文排版脚本 | 在仓库根运行 `uv sync --locked`；已自行配置 Python 环境的用户也可直接安装脚本声明的依赖 |
+| 更新 Word 目录、页码并导出 PDF | Windows 桌面版 Word、`pywin32`；没有 Word 时仍可生成 DOCX，但不要把未更新的域当作最终目录 |
 
-| 想做的事 | 从这里开始 |
-|---|---|
-| 跑通第一篇文章 | [可直接执行的示例](.agents/skills/quarto-paper/examples/guide.md) |
-| 团队分章和跨章引用 | [分章源稿](.agents/skills/quarto-paper/templates/writing/book) |
-| 找写法和效果 | [源码与样张 HTML](.agents/skills/quarto-paper/templates/format/gallery.html) · [Word 样张](.agents/skills/quarto-paper/templates/format/README.md) |
-| 查国标原文 | [四份 PDF、两份 Markdown 和条款页码](.agents/skills/quarto-paper/references/standards.md) |
-| 适配学校、期刊或竞赛 | [项目要求示例](.agents/skills/quarto-paper/examples/project.md) |
-| 审稿或交付 | [写作规约](.agents/skills/quarto-paper/edit.md) · [检查清单](.agents/skills/quarto-paper/references/check.md) |
+将 [`quarto-paper` 目录](.agents/skills/quarto-paper) 整体复制到项目的 `.agents/skills/`，不要只复制 `SKILL.md`。在支持 Skill 的客户端调用 `$quarto-paper`；其他客户端让 AI 先读 [`SKILL.md`](.agents/skills/quarto-paper/SKILL.md)。
 
-## 试跑
+## 2. 跑通第一篇
 
-需要 Python 3.11+ 和 Quarto CLI。在仓库根执行，示例仅含合成数据。
+在仓库根目录运行。示例只使用合成数据，输出写入新的本地目录。
 
 ```sh
 python .agents/skills/quarto-paper/scripts/start.py paper .scratch/demo
 cd .scratch/demo
 quarto render paper.qmd --to docx --no-execute
+cd ../..
+uv run --locked python .agents/skills/quarto-paper/scripts/word_report.py .scratch/demo/paper.docx .scratch/demo/排版稿.docx --layout-only
 ```
 
-生成中间稿 paper.docx。运行 [普通稿排版](.agents/skills/quarto-paper/edit.md#中文版式) 后再与样张对照。查阅 [Word 交付](.agents/skills/quarto-paper/edit.md#word-交付) 了解选装依赖和 PDF 导出。真实稿、项目配置与内部资料另存。Git 发布前核对暂存内容和历史，目录更新不会清除旧提交。
+检查 `.scratch/demo/排版稿.docx`。要同时导出 PDF，可在 Windows 上将最后一个命令的输出换成新文件名，并追加 `--word`。完整分节交付见 [Word 交付说明](.agents/skills/quarto-paper/edit.md#word-交付)。
 
-## 两个脚本各做什么
+## 3. 配置团队项目
 
-- [start.py](.agents/skills/quarto-paper/scripts/start.py) 只创建新的示例目录，复制主稿、模板、图片和文献。已有项目不用运行。
-- [word_report.py](.agents/skills/quarto-paper/scripts/word_report.py) 读取 Quarto 生成的 DOCX，另存中文排版稿。`--layout-only` 调整表线、题注、字距与链接，`--header` 在上述基础上加分节、目录和页码。追加 `--word` 使用 Windows 桌面 Word 导出 PDF。
+1) 用 `start.py book` 创建[分章示例](.agents/skills/quarto-paper/templates/writing/book)，或直接在现有 Quarto 项目中按章存放 `.qmd`。在 `_quarto.yml` 的 `book.chapters` 设置合成顺序，合稿时从项目根运行 `quarto render --no-execute`，不要只渲染单章验收整本。
 
-在仓库根执行 `uv run --locked pytest -q` 检查示例。缺少 Quarto 时实际渲染测试会跳过。结构测试不替代 Word 页面检查。
+2) 图、表、公式用稳定的引用键。修改章序不等于修改引用键。学校、竞赛或期刊另有要求时，在项目内维护模板副本，并将 `format.docx.reference-doc` 指向该副本。见[项目配置示例](.agents/skills/quarto-paper/examples/project.md)。
+
+3) Git 提交源稿、可共享的模板、文献索引及原图。生成的交付文件按团队约定留存；真实试验稿和不应共享的文件放在忽略目录中，不强制暂存。
+
+## 4. 核查与参考
+
+- 仓库测试：`uv run --locked pytest -q`。要验证实际示例构建，运行前用 `quarto --version` 确认 Quarto 已安装。
+- [单篇、分章和 SVG 示例](.agents/skills/quarto-paper/examples/guide.md) · [写作规约](.agents/skills/quarto-paper/edit.md) · [国标条款索引](.agents/skills/quarto-paper/references/standards.md) · [版式样张](.agents/skills/quarto-paper/templates/format/README.md) · [交付检查](.agents/skills/quarto-paper/references/check.md)。
