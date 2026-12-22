@@ -16,6 +16,7 @@ _book/
 *_files/
 *.docx
 !/.agents/skills/quarto-paper/templates/format/reference.docx
+/.agents/skills/quarto-paper/examples/flow.html
 *.pdf
 !/.agents/skills/quarto-paper/references/standards/GB-T-15835-2011.pdf
 !/.agents/skills/quarto-paper/references/standards/GB-T-3101-1993.pdf

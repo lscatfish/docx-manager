@@ -10,18 +10,18 @@
 
 [下载 reference.docx](reference.docx) · [单篇源稿](../writing/paper.qmd) · [多章源稿](../writing/book/README.md) · [编辑规约](../../edit.md)
 
-基础样图来自 Quarto 中间稿，用 [word_report.py](../../scripts/word_report.py) 的 `--layout-only --word` 生成排版稿并由桌面 Word 导出 PDF 后逐页渲染。页面是 A4，四边20 mm，装订线10 mm。中文字体按下表，西文默认 Times New Roman。字体和分页以指定交付环境为准。
+基础样图来自 Quarto 中间稿，用 [word_report.py](../../scripts/word_report.py) 的 `--layout-only --word` 生成排版稿并由桌面 Word 导出 PDF 后逐页渲染。页面是 A4，四边20 mm，装订线10 mm。中文字体按下表，西文默认 Times New Roman。字体和分页以指定交付环境为准。
 
 | 用途 | 样式 | 字体与行距 |
 |---|---|---|
-| 正文 | Body Text、First Paragraph | 宋体12 pt，首行24 pt，最小20 pt |
-| 一级、二级、三级标题 | Heading 1、2、3 | 黑体16、15、14 pt，一级另起一页 |
-| 纯文字定行距 | FixedBody | 宋体12 pt，固定20 pt，首行24 pt |
-| 说明段 | NoteText | 楷体10.5 pt，固定18 pt，段前6 pt、段后9 pt |
-| 紧凑段 | Dense | 宋体10.5 pt，固定16 pt，段前后各3 pt |
-| 居中封面行 | CoverLine | 黑体14 pt，固定28 pt |
-| 术语、参数 | Term、Value | 黑体与 Arial，分别12、14 pt，加粗 |
-| 表内文字与图片 | Compact | 宋体10.5 pt，最小16 pt，允许图片撑开 |
+| 正文 | Body Text、First Paragraph | 宋体12 pt，首行24 pt，最小20 pt |
+| 一级、二级、三级标题 | Heading 1、2、3 | 黑体16、15、14 pt，一级另起一页 |
+| 纯文字定行距 | FixedBody | 宋体12 pt，固定20 pt，首行24 pt |
+| 说明段 | NoteText | 楷体10.5 pt，固定18 pt，段前6 pt、段后9 pt |
+| 紧凑段 | Dense | 宋体10.5 pt，固定16 pt，段前后各3 pt |
+| 居中封面行 | CoverLine | 黑体14 pt，固定28 pt |
+| 术语、参数 | Term、Value | 黑体与 Arial，分别12、14 pt，加粗 |
+| 表内文字与图片 | Compact | 宋体10.5 pt，最小16 pt，允许图片撑开 |
 
 ## 1　标题、摘要和关键词
 
@@ -36,7 +36,7 @@
 以最后一秒的平均转速作为[稳态转速]{custom-style="Term"}。
 :::
 
-将目标转速设为[1 500 r/min]{custom-style="Value"}。
+将目标转速设为[1 500 r/min]{custom-style="Value"}。
 
 $$
 \bar n=\frac{1}{N}\sum_{i=1}^{N}n_i

@@ -1,9 +1,9 @@
 # 结果复核 {#part-results}
 
-按[测量方法](method.qmd#part-method)中的[@eq-mean]，12 mm和14 mm的平均值为[13 mm]{custom-style="Value"}。
+按[测量方法](method.qmd#part-method)中的[@eq-mean]，12 mm和14 mm的平均值为[13 mm]{custom-style="Value"}。
 
 ::: {custom-style="NoteText"}
 [@tbl-record]中的曲线用于查看响应过程。[@tbl-count]列出记录次数，不能用记录次数代替长度读数。
 :::
 
-两次读数分别比平均值低1 mm和高1 mm，偏差之和为零。两组一共记录两次，与记录表的合计数一致。
+两次读数分别比平均值低1 mm和高1 mm，偏差之和为零。两组一共记录两次，与记录表的合计数一致。

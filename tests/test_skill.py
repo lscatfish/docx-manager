@@ -57,6 +57,8 @@ def test_standalone_example(tmp_path, kind):
 
 def test_references_stay_in_skill():
     for path in [*SKILL.rglob("*.md"), *SKILL.rglob("*.html")]:
+        if path == SKILL / "examples/flow.html":
+            continue  # Local Quarto preview, not a distributed reference.
         text = re.sub(
             r"^```.*?^```", "", path.read_text("utf8"), flags=re.MULTILINE | re.DOTALL
         )
@@ -70,3 +72,14 @@ def test_references_stay_in_skill():
                 continue
             target = (path.parent / link.split("#")[0]).resolve()
             assert target.is_relative_to(SKILL) and target.exists(), (path, link)
+
+
+def test_authored_text_uses_no_nonbreaking_spaces():
+    for path in (*SKILL.rglob("*.qmd"), *SKILL.rglob("*.yml"), *SKILL.rglob("*.md")):
+        if path.is_relative_to(SKILL / "references/standards"):
+            continue  # Preserve source transcriptions of published standards.
+        assert not re.search(
+            r"[\u00a0\u202f\u2007]|&nbsp;|&#(?:160|8239|8199|x0*a0|x0*202f|x0*2007);",
+            path.read_text("utf-8"),
+            re.IGNORECASE,
+        ), path

@@ -17,6 +17,18 @@ sys.path.insert(0, str(SKILL / "scripts"))
 from word_report import layout, node
 
 
+def assert_no_break_spaces_absent(path):
+    with ZipFile(path) as z:
+        for name in z.namelist():
+            if name.startswith("word/") and name.endswith(".xml"):
+                text = z.read(name).decode("utf-8")
+                assert not re.search(
+                    r"[\u00a0\u202f\u2007]|&#(?:160|8239|8199|x0*a0|x0*202f|x0*2007);",
+                    text,
+                    re.IGNORECASE,
+                ), name
+
+
 def assert_rules(tbl, total):
     rows = tbl.xpath("./w:tr")
     assert len(rows) >= 2
@@ -77,7 +89,7 @@ def test_image_grid_and_unit_boundaries():
     p.add_run(" 组，频率为100\u00a0Hz，转速为1\u202f500\u00a0r/min。")
     layout(d)
     assert not t._tbl.xpath(".//w:tcBorders")
-    assert p.text == "共12组，频率为100\u00a0Hz，转速为1\u202f500\u00a0r/min。"
+    assert p.text == "共12组，频率为100 Hz，转速为1 500 r/min。"
     assert p._p.xpath("./w:pPr/w:autoSpaceDN/@w:val") == ["0"]
 
 
@@ -127,6 +139,7 @@ def test_rendered_examples(tmp_path, kind):
         if kind == "book"
         else (folder / source[0]).with_suffix(".docx")
     )
+    assert_no_break_spaces_absent(src)
     out = tmp_path / "report.docx"
     subprocess.run(
         [
@@ -138,6 +151,7 @@ def test_rendered_examples(tmp_path, kind):
         ],
         check=True,
     )
+    assert_no_break_spaces_absent(out)
     doc = Document(out)
     xp = doc._element.xpath
     assert xp("//w:hyperlink/@w:anchor")
@@ -152,7 +166,7 @@ def test_rendered_examples(tmp_path, kind):
     for i, t in enumerate(tables):
         assert_rules(t, i == 1)
     if kind == "book":
-        assert "式（1.1）" in body and "表1-2" in body and "12\u00a0mm" in body
+        assert "式（1.1）" in body and "表1-2" in body and "12 mm" in body
         assert tables[0].xpath(".//w:p[.//w:drawing]/w:pPr/w:spacing/@w:before") == [
             "80"
         ]
@@ -161,3 +175,39 @@ def test_rendered_examples(tmp_path, kind):
         assert img.read_bytes() in [
             z.read(n) for n in z.namelist() if n.startswith("word/media/")
         ]
+
+
+@pytest.mark.skipif(not shutil.which("quarto"), reason="Quarto CLI not installed")
+def test_direct_svg_example_defaults_to_docx(tmp_path):
+    examples = tmp_path / "examples"
+    examples.mkdir()
+    for name in ("flow.qmd", "flow.svg"):
+        shutil.copyfile(SKILL / "examples" / name, examples / name)
+    scripts = tmp_path / "scripts"
+    scripts.mkdir()
+    shutil.copyfile(SKILL / "scripts/spaces.lua", scripts / "spaces.lua")
+    template = tmp_path / "templates/format/reference.docx"
+    template.parent.mkdir(parents=True)
+    shutil.copyfile(SKILL / "templates/format/reference.docx", template)
+
+    subprocess.run(
+        ["quarto", "render", str(examples / "flow.qmd"), "--no-execute"],
+        cwd=tmp_path,
+        check=True,
+    )
+    out = examples / "flow.docx"
+    document = Document(out)
+    assert document._element.xpath("//w:drawing")
+    texts = [
+        "".join(p.xpath(".//w:t/text()")) for p in document._element.xpath("//w:p")
+    ]
+    assert any("如图1所示" in t for t in texts)
+    assert any(t.startswith("图1:") for t in texts)
+    assert_no_break_spaces_absent(out)
+    with ZipFile(out) as z:
+        native_svg = [
+            z.read(n)
+            for n in z.namelist()
+            if n.startswith("word/media/") and n.endswith(".svg")
+        ]
+    assert (examples / "flow.svg").read_bytes() in native_svg

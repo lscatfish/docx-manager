@@ -18,6 +18,8 @@ from docx.oxml.ns import qn
 from docx.shared import Mm, Pt
 from docx.text.paragraph import Paragraph
 
+NO_BREAK_SPACES = str.maketrans({"\u00a0": " ", "\u202f": " ", "\u2007": " "})
+
 LABEL = re.compile(r"(附?[图表])([A-Z]|\d+)[.-](\d+)")
 
 
@@ -151,19 +153,29 @@ def _paragraph(p, alignment):
 
 def _label(container, caption=False):
     runs = container.xpath(".//w:t")
-    if len(runs) < 2 or runs[0].text not in {"图", "表", "式", "小节", "章", "节"}:
+    text = "".join(run.text or "" for run in runs)
+    match = re.match(r"^(小节|[图表式章节])[ \u00a0]*(\d+(?:[.-]\d+)*)(:[ ]*)?", text)
+    if not match:
         return
-    value = runs[1].text or ""
-    if not re.match(r"^[ \u00a0]*\d", value):
+    prefix, number, delimiter = match.groups()
+    if prefix in {"图", "表"}:
+        number = re.sub(r"^(\d+)\.(\d+)(?![.\d])", r"\1-\2", number)
+    if prefix == "式" and match.end() == len(text) and not delimiter:
+        number = f"（{number}）"
+    replacement = (
+        prefix + number + ((" " if caption else delimiter) if delimiter else "")
+    )
+    if replacement == match[0]:
         return
-    value = value.lstrip(" \u00a0")
-    if runs[0].text in {"图", "表"}:
-        value = re.sub(r"^(\d+)\.(\d+)(?![.\d])", r"\1-\2", value)
-    if runs[0].text == "式" and re.fullmatch(r"\d+(?:\.\d+)*", value):
-        value = f"（{value}）"
-    if caption:
-        value = re.sub(r"^(\d+(?:[.-]\d+)*):[ \u00a0]*", r"\1　", value)
-    runs[1].text = value
+    remaining = match.end()
+    for i, run in enumerate(runs):
+        value = run.text or ""
+        if i and not remaining:
+            break
+        run.text = (replacement if i == 0 else "") + value[remaining:]
+        if run.text.endswith(" "):
+            run.set(qn("xml:space"), "preserve")
+        remaining = max(0, remaining - len(value))
 
 
 def _lines(tbl):
@@ -263,6 +275,16 @@ def _tighten_text(nodes):
 
 
 def layout(doc):
+    for part in doc.part.package.parts:
+        root = getattr(part, "element", None)
+        if root is None:
+            continue
+        for tag in ("w:t", "m:t"):
+            for text in root.iter(qn(tag)):
+                if text.text:
+                    text.text = text.text.translate(NO_BREAK_SPACES)
+                    if text.text.startswith(" ") or text.text.endswith(" "):
+                        text.set(qn("xml:space"), "preserve")
     for style in doc.styles:
         if style.style_id in {"Hyperlink", "FollowedHyperlink"}:
             _black(style.element.get_or_add_rPr())

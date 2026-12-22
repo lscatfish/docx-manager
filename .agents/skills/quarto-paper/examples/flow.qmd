@@ -3,8 +3,11 @@ title: "数据处理流程"
 lang: zh
 format:
   docx:
-    reference-doc: reference.docx
+    reference-doc: ../templates/format/reference.docx
     toc: false
+filters:
+  - at: post-render
+    path: ../scripts/spaces.lua
 execute:
   enabled: false
 ---
@@ -19,4 +22,4 @@ execute:
 
 # 结果复核 {#sec-check}
 
-两次合成读数为12 mm和14 mm。按[@fig-flow]中的处理顺序，输出为13 mm。该算例仅用于检验流程。
+两次合成读数为12 mm和14 mm。按[@fig-flow]中的处理顺序，输出为13 mm。该算例仅用于检验流程。

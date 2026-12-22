@@ -1,6 +1,7 @@
 """Create a standalone synthetic Quarto example. Never overwrite an existing project."""
 
 import argparse
+import re
 from pathlib import Path
 from shutil import copyfile
 
@@ -9,7 +10,10 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def create(mode: str, dest: Path):
     writing = ROOT / "templates/writing"
-    sources = {"reference.docx": ROOT / "templates/format/reference.docx"}
+    sources = {
+        "reference.docx": ROOT / "templates/format/reference.docx",
+        "spaces.lua": ROOT / "scripts/spaces.lua",
+    }
     if mode == "paper":
         sources.update(
             {
@@ -37,11 +41,23 @@ def create(mode: str, dest: Path):
         if not path.is_file() or path.is_symlink():
             raise ValueError(f"缺少可信的模板文件 {path}")
     dest.mkdir(parents=True, exist_ok=False)
+    source_references = {
+        "paper.qmd": "../format/reference.docx",
+        "flow.qmd": "../templates/format/reference.docx",
+    }
     for name, path in sources.items():
         target = dest / name
-        if name == "paper.qmd":
-            text = path.read_text("utf-8").replace(
-                "../format/reference.docx", "reference.docx"
+        if name in {*source_references, "_quarto.yml"}:
+            text = path.read_text("utf-8")
+            if name in source_references:
+                text = text.replace(
+                    f"reference-doc: {source_references[name]}",
+                    "reference-doc: reference.docx",
+                )
+            text = re.sub(
+                r"(?m)^(    path: )(?:\.\./)+scripts/spaces\.lua$",
+                r"\1spaces.lua",
+                text,
             )
             target.write_text(text, encoding="utf-8", newline="\n")
         else:

@@ -10,6 +10,9 @@ book:
     - references.qmd
 lang: zh
 bibliography: sources.bib
+filters:
+  - at: post-render
+    path: ../../../scripts/spaces.lua
 execute:
   enabled: false
 format:

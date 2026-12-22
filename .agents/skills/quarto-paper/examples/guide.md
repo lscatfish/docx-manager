@@ -30,13 +30,17 @@ quarto render --no-execute
 
 [查看 Word 中的图形、题注与页码](../templates/format/preview/word-flow.png)
 
+只想查看示例时，在 VS Code 中打开 [flow.qmd](flow.qmd)，点 Quarto 的「预览」，再用桌面 Word 打开生成的 `flow.docx`。仓库内的示例通过相对路径使用 Skill 自带的 [Word 模板](../templates/format/reference.docx)。正文和 SVG 原图不用移动。
+
+需要一份可以单独搬走的示例时，运行以下命令。脚本会复制模板，并将新稿的 `reference-doc` 改为同目录的 `reference.docx`。
+
 ```sh
 python .agents/skills/quarto-paper/scripts/start.py svg demo-svg
 cd demo-svg
 quarto render flow.qmd --to docx --no-execute
 ```
 
-[源稿](flow.qmd) 配套 [原图](flow.svg)。核对三个框、两条箭头、图题和下文引用。width 控制纸面尺寸。若提示缺少 rsvg-convert，核对 DOCX 中是否保留 SVG、目标阅读器能否显示。记录兼容风险，不另存位图替换原图。
+[源稿](flow.qmd) 配套 [原图](flow.svg)。核对三个框、两条箭头、图题和下文引用。width 控制纸面尺寸。Quarto 构建时自动加载 [空格过滤器](../scripts/spaces.lua)，不需要 Python 环境。题注和正文引用应显示为“图1”，编号前没有空格；需要间隔的量值使用普通空格。移动源稿时也要带上过滤器，并核对 `filters` 路径。若提示缺少 rsvg-convert，核对 DOCX 中是否保留 SVG、目标阅读器能否显示。记录兼容风险，不另存位图替换原图。
 
 ## 生成和对照图相同的普通稿
 
@@ -67,5 +71,5 @@ uv run .agents/skills/quarto-paper/scripts/word_report.py demo-paper/paper.docx 
 预期处理方式
 
 1. 打开目标表，确认它是否真的有两次读数。示例中的表仅有记录类型和示意曲线，两次读数写在结果段。不能说读数来自该表。
-2. 保留“12 mm 和 14 mm 的算术平均值为13 mm”，把表引用放在说明曲线用途的句子旁。若要求从表取数，明确指出缺少对应数据表。
+2. 保留“12 mm 和 14 mm 的算术平均值为13 mm”，把表引用放在说明曲线用途的句子旁。若要求从表取数，明确指出缺少对应数据表。
 3. 构建整本，检查链接与数值，报告实际核查过的输出。
