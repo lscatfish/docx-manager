@@ -32,7 +32,7 @@ uv run --locked python .agents/skills/quarto-paper/scripts/word_report.py .scrat
 
 2) 图、表、公式用稳定的引用键。修改章序不等于修改引用键。学校、竞赛或期刊另有要求时，在项目内维护模板副本，并将 `format.docx.reference-doc` 指向该副本。见[项目配置示例](.agents/skills/quarto-paper/examples/project.md)。
 
-3) Git 提交源稿、可共享的模板、文献索引及原图。生成的交付文件按团队约定留存；真实试验稿和不应共享的文件放在忽略目录中，不强制暂存。
+3) Markdown 源稿和文献索引用普通 Git；团队共享的构建素材（图片、视频、Word 模板等）不分大小，统一按[项目 LFS 配置](.agents/skills/quarto-paper/references/git-assets.md)管理。本地试验稿、缓存和无须共享的构建产物不入库。
 
 ## 4. 核查与参考
 
