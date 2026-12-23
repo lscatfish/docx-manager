@@ -1,0 +1,38 @@
+project:
+  type: book
+  output-dir: _book
+book:
+  title: AI智能体入门与实践指南
+  subtitle: 从模型与订阅到工具选择和任务交付
+  date: "2026-12-23"
+  date-format: "YYYY年M月D日"
+  output-file: guide
+  chapters:
+    - index.qmd
+    - chapters/introduction.qmd
+    - chapters/fundamentals.qmd
+    - chapters/models.qmd
+    - chapters/subscriptions.qmd
+    - chapters/applications.qmd
+    - chapters/extensions.qmd
+    - chapters/management.qmd
+    - chapters/practice.qmd
+    - chapters/troubleshooting.qmd
+    - chapters/conclusion.qmd
+    - appendix.qmd
+    - references.qmd
+lang: zh
+bibliography: sources.bib
+csl: online.csl
+filters:
+  - at: post-render
+    path: spaces.lua
+execute:
+  enabled: false
+format:
+  docx:
+    reference-doc: assets/lfs/reference.docx
+    toc: false
+  html:
+    toc: true
+    html-math-method: mathml

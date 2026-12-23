@@ -1,0 +1,112 @@
+# 附录A　常用术语 {.unnumbered}
+
+**智能体（Agent）**　根据目标和执行反馈选择下一步操作的软件系统。
+
+**运行框架（Harness）**　围绕模型组织上下文、执行工具、处理权限和记录结果的程序。
+
+**上下文窗口（Context Window）**　模型在一次处理过程中可以使用的信息范围，常以Token数表示。
+
+**推理（Inference）**　已经训练的模型根据输入产生输出的过程。产品界面中的推理强度通常指模型为分析问题安排的计算程度。
+
+**工具调用（Tool Calling）**　模型给出工具名和参数，由运行环境检查并执行，再把结果返回会话。
+
+**技能（Skill）**　按任务组织的说明和配套资源。可以包括脚本、模板和参考资料。
+
+**模型上下文协议（MCP）**　应用连接外部工具和资料服务时可采用的协议。
+
+**钩子（Hook）**　指定事件发生时触发的操作。例如，文件写入后检查格式。
+
+**服务入口（Base URL）**　客户端发起接口调用时采用的基础地址。
+
+**缓存命中（Cache Hit）**　服务复用符合条件的已有输入计算结果。是否计费及单价由服务方规定。
+
+**沙箱（Sandbox）**　限制程序可访问目录、网络或其他资源的执行环境。
+
+**工作目录（Working Directory）**　程序解释相对路径时采用的起点。读取同名文件时，先核对工作目录。
+
+# 附录B　产品与下载入口 {.unnumbered}
+
+以下链接分别指向产品主页、官方项目或使用文档。安装前选择对应的操作系统和处理器架构，账号权益以所属地区页面为准。
+
+## 对话、研究与开发工具 {.unnumbered}
+
+[ChatGPT](https://chatgpt.com/)　[Codex](https://github.com/openai/codex)　[dot](https://help.openai.com/en/articles/20001530-getting-started-with-your-dot)
+
+[Claude](https://claude.com/)　[Claude Code](https://code.claude.com/docs/)　[Cowork](https://claude.com/product/cowork)
+
+[Gemini](https://gemini.google.com/)　[Google AI Studio](https://aistudio.google.com/)　[Antigravity](https://antigravity.google/)　[Gemini Notebook](https://support.google.com/gemininotebook/)
+
+[Grok](https://grok.com/)　[Grok Build](https://grok.com/product/build)　[Devin Desktop](https://docs.devin.ai/desktop/devin-local/modes)　[GitHub Copilot](https://github.com/features/copilot)
+
+## 国内产品 {.unnumbered}
+
+[Kimi](https://www.kimi.com/)　[Kimi Code CLI](https://github.com/MoonshotAI/kimi-code)　[Kimi开放平台](https://platform.kimi.com/)
+
+[DeepSeek](https://chat.deepseek.com/)　[开发文档](https://api-docs.deepseek.com/zh-cn/)
+
+[智谱清言](https://chatglm.cn/)　[ZCode](https://zcode.z.ai/)　[智谱开放平台](https://bigmodel.cn/)
+
+[MiniMax Code](https://code.minimax.io/)　[MiniMax开放平台](https://platform.minimaxi.com/)
+
+[千问](https://www.qianwen.com/)　[Qwen Code](https://github.com/QwenLM/qwen-code)　[Qoder CN](https://docs.qoder.cn/)　[百炼](https://bailian.console.aliyun.com/)
+
+[豆包](https://www.doubao.com/)　[TRAE](https://www.trae.cn/)　[火山方舟](https://www.volcengine.com/product/ark)
+
+[元宝](https://yuanbao.tencent.com/)　[WorkBuddy](https://www.workbuddy.cn/)　[CodeBuddy](https://www.codebuddy.cn/)　[TokenHub](https://cloud.tencent.com/document/product/1823/130055/)
+
+## 个人助手、配置管理与本地推理 {.unnumbered}
+
+[Alma](https://alma.now/)　[OpenClaw](https://docs.openclaw.ai/)　[Hermes Agent](https://hermes-agent.nousresearch.com/)
+
+[CC Switch](https://github.com/farion1231/cc-switch/releases)　[Magpie](https://usemagpie.ai/)　[Ollama](https://ollama.com/)　[LM Studio](https://lmstudio.ai/)
+
+# 附录C　费用速查 {.unnumbered}
+
+以下标价取自第4章所列资料。核算时应分别记录币种、站点、周期、续费金额和超额处理方式。
+
+**海外应用**　ChatGPT Plus与Claude Pro按月付款均为20美元。ChatGPT Pro设100美元、200美元和500美元三档。Google AI Ultra可在Google One核对当前地区价格。Grok的Plus、Premium、Super和Ultra分别为8美元、30美元、100美元和200美元。
+
+**国内个人会员**　Kimi Go和Plus每月分别为49元和99元。WorkBuddy标准版、高级版和旗舰版单月购买依次为99元、199元和999元，连续包月分别为70元、140元和700元[@wrk]。核对套餐时先选择付款周期，再看积分和续费日期。
+
+**编程与智能体套餐**　百炼Token Plan个人版的四档目录月价为39元、79元、139元和312元。火山方舟Agent Plan个人版的四档月价为40元、200元、500元和1000元，分别含2万、10万、25万和50万AFP[@vx]。GLM Coding Plan可按5小时与每周额度检查使用进度。MiniMax的M Plan使用订阅密钥。
+
+**按量调用**　Kimi K3.1 Pro普通输入每百万Token收13元，输出收68元。DeepSeek Flash空闲时段普通输入和输出每百万Token分别收1元和4元，高峰时段为2元和8元。缓存命中部分按相应费率单列。
+
+团队估算费用时，可在工作记录中逐次填写日期、模型、输入、命中、输出、附加费用、任务状态和复核人。任务失败后的重试也保留在记录中。结算时，先按币种和费率分组，再与平台各项目的账单核对。
+
+# 附录D　常用命令与配置 {.unnumbered}
+
+在已安装对应工具的终端中，先进入练习目录。以下启动命令任选一条。启动以后先完成客户端自身的身份验证，再授权需要读取的目录。
+
+```text
+codex
+claude
+agy
+kimi
+qwen
+```
+
+在练习目录运行下面两条命令，可以独立核对第8章的计算结果和边界条件。
+
+```sh
+python summary.py
+python test_summary.py
+```
+
+配置单独的服务时，先在服务控制台取得模型标识和对应的地址，再把凭证填入客户端的安全输入区。以下是可供团队交流的配置记录示例。
+
+```text
+用途    核对公开资料
+输入    practice/penguins.csv
+写入    output/
+工具    文件读取、统计计算
+复核    记录有效数、缺失数和模型服务来源
+```
+
+# 附录E　构建与复用 {.unnumbered}
+
+从仓库根目录拉取Git LFS原件，再打开示例的配置文件和分章目录。配置文件给出章节顺序、文献索引、引用样式和Word模板。正文中的相对图源路径指向共享素材目录。每幅图的公开来源、许可文件和校验值见工程中的figures.md。
+
+审核项目配置及过滤器后，在仓库根目录执行示例README中的构建命令。构建程序在独立副本中关闭代码执行，由Quarto生成中间文档，随后调用仓库排版脚本和桌面Word更新目录并导出PDF。生成的文件使用新的输出目录，便于与上一次成稿比较。
+
+复用本例时，先替换题名、摘要和各章内容，再按实际使用情况整理文献及图源。新建一幅图时，先在正文说明读图目的，再写图题和稳定的引用键。最后打开Word和PDF，核对目录页码、图表编号、链接以及图片与题注的位置。

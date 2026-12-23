@@ -1,5 +1,7 @@
 # quarto-paper 配置说明
 
+完整示例　[《AI智能体入门与实践指南》](examples/ai-agent-guide/README.md) · [PDF](examples/ai-agent-guide/delivery/guide.pdf) · [Word](examples/ai-agent-guide/delivery/guide.docx) · [分章源稿](examples/ai-agent-guide/chapters/) · [图源清单](examples/ai-agent-guide/figures.md)
+
 `quarto-paper` 是一个 Skill。团队用 Git 管理分章源稿、原图和文献，再由 Quarto 合成 Word 和 HTML。Word/PDF 是交付文件，不是多人同时编辑的源稿。
 
 ## 1. 环境与安装

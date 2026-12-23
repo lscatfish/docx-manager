@@ -1,0 +1,11 @@
+.quarto/
+_book/
+*_files/
+*.docx
+!reference.docx
+*.pdf
+*.html
+!practice/report.html
+!delivery/guide.docx
+!delivery/guide.pdf
+~$*
