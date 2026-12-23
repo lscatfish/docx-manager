@@ -1,5 +1,16 @@
 # 从公开数据到可复核的报告 {#sec-practice}
 
+想先看结果，可以双击practice里的report.html，用浏览器打开这份离线网页。想从头计算，可以从[Python官网](https://www.python.org/downloads/)安装Python 3。Python是运行随附统计程序的语言，练习用到的模块随解释器提供。打开完整的practice文件夹，在Windows地址栏输入cmd，回车后逐行执行以下命令。
+
+```text
+python --version
+python summary.py
+python test_summary.py
+python -X utf8 report.py > preview.html
+```
+
+第一行显示解释器版本，第二行输出三组统计，第三行检查程序在特殊输入下的表现。最后一行把网页内容保存到preview.html。请在练习副本里选用空闲的输出文件名，重定向符号会覆盖同名文件。双击生成的页面，和随附的report.html比较。下面五个案例分别解释这些结果是怎样得到的。
+
 ## 案例一　查找资料并建立报告
 
 ### 找到原始发布记录

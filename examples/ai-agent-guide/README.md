@@ -6,6 +6,8 @@
 
 ## 从哪里读起
 
+第一次接触智能体，可以先读第1章，分清模型、应用和智能体。第3章按厂商分别介绍产品、模型定位、编程工具、价格和地区。第4章把同样的信息按用途和价格并排比较，并按每次输入1万Token、输出1000Token给出费用算例。各厂商小节配有操作示意，dot和Skydive分别演示持续委托和实时桌面操作。第5章从选定目录到验收文件演示一次完整任务，选用一种客户端即可。
+
 | 需要解决的问题 | 章节与材料 |
 |---|---|
 | 智能体如何使用文件和工具 | [认识智能体](chapters/introduction.qmd)、[基本原理](chapters/fundamentals.qmd) |
@@ -17,8 +19,8 @@
 ## 源稿和素材
 
 - [_quarto.yml](_quarto.yml)控制章节顺序、模板和输出。封面信息在配置中，摘要和关键词在[index.qmd](index.qmd)中。
-- [sources.bib](sources.bib)保存网络文献，[online.csl](online.csl)演示网络文献的顺序编码。[references.qmd](references.qmd)汇集实际引用。该样式用于本例所涉及的网络文献类型。
-- [assets/lfs](assets/lfs/)保存Word参考模板和29幅图。19幅来自上游公开项目，8幅为本例绘制的示意图和统计图，2幅来自本例网页实测。外部原件的固定版本、许可和校验值见[图源清单](figures.md)。Qwen Code的progress-completed.png沿用上游文件名，原始编码为JPEG。随图分发请保留[许可声明](licenses/)。
+- [sources.bib](sources.bib)保存网络文献，[online.csl](online.csl)将正文引文的方括号和序号整体排为右上标。[references.qmd](references.qmd)汇集实际引用。文末条目的编号与图表、公式引用保持正常基线。交付脚本核对正文引文与文末条目的对应关系。
+- [assets/lfs](assets/lfs/)保存Word参考模板和46幅图。22幅来自上游公开项目，22幅为本例绘制的示意图和统计图，2幅来自本例网页实测。外部原件的固定版本、许可和校验值见[图源清单](figures.md)。Qwen Code的progress-completed.png沿用上游文件名，原始编码为JPEG。随图分发请保留[许可声明](licenses/)。
 - [spaces.lua](spaces.lua)与参考模板取自本仓库[quarto-paper](../../.agents/skills/quarto-paper/)。[build.py](build.py)复用仓库排版程序，保留图题与插图同页，设置代码段左对齐，清理Word自动写入的编辑者属性。成品单独保存在delivery中。
 
 ## 重新构建

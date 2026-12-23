@@ -129,6 +129,9 @@ def test_rendered_examples(tmp_path, kind):
         [sys.executable, str(SKILL / "scripts/start.py"), kind, str(folder)], check=True
     )
     source = {"paper": ["paper.qmd"], "svg": ["flow.qmd"], "book": []}[kind]
+    if kind == "paper":
+        with (folder / "paper.qmd").open("a", encoding="utf-8") as f:
+            f.write("\n\n在项目目录启动`codex`。\n\n```text\ncodex\n```\n")
     subprocess.run(
         ["quarto", "render", *source, "--to", "docx", "--no-execute"],
         cwd=folder,
@@ -154,6 +157,18 @@ def test_rendered_examples(tmp_path, kind):
     assert_no_break_spaces_absent(out)
     doc = Document(out)
     xp = doc._element.xpath
+    if kind == "paper":
+        assert xp(
+            '//w:p[.//w:t="在项目目录启动"]//w:r[w:t="codex"]/w:rPr/w:rStyle/@w:val'
+        ) == ["VerbatimChar"]
+        inline = doc.styles["Verbatim Char"]
+        assert inline.font.name is None and inline.font.size is None
+        assert not inline.element.xpath("./w:rPr/w:rFonts")
+        block = doc.styles["Source Code"]
+        assert block.font.name == "Consolas" and block.font.size.pt == 11
+        subtitle = doc.styles["Subtitle"].element
+        assert subtitle.xpath("./w:rPr/w:rFonts/@w:eastAsia") == ["黑体"]
+        assert not subtitle.xpath("./w:rPr/w:rFonts/@w:eastAsiaTheme")
     assert xp("//w:hyperlink/@w:anchor")
     assert set(xp("//w:hyperlink/@w:anchor")) <= set(xp("//w:bookmarkStart/@w:name"))
     assert set(xp("//w:hyperlink//w:color/@w:val")) == {"000000"}
@@ -167,6 +182,10 @@ def test_rendered_examples(tmp_path, kind):
         assert_rules(t, i == 1)
     if kind == "book":
         assert "式（1.1）" in body and "表1-2" in body and "12 mm" in body
+        assert xp(
+            '//w:r[w:rPr/w:vertAlign[@w:val="superscript"]]/w:t/text()'
+        ) == ["[1]"]
+        assert xp('//w:p[w:pPr/w:pStyle[@w:val="Bibliography"]]//w:t/text()')[0].startswith("[1] ")
         assert tables[0].xpath(".//w:p[.//w:drawing]/w:pPr/w:spacing/@w:before") == [
             "80"
         ]

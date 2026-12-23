@@ -33,3 +33,20 @@
 | [check1.png](assets/lfs/check1.png) | 按缺失数筛选后的两组观测 | 本例原创 | 7d88f20df1d616ddb7781d2227cc03bb780b31bf5f8803ad80e89ac8fc92c70e |
 | [review.png](assets/lfs/review.png) | 从资料核查、独立计算到报告审阅的分工 | 本例原创 | 8e27a5078780968836c97b33a6ac6b44b28ac4159edb93f8f0914cb68924d2e1 |
 | [billing.png](assets/lfs/billing.png) | 从登录方式找到相应的费用记录 | 本例原创 | a18d7aa64701fa633c9ba7bd4df913a133c6bbeadfd53487e7428df85b22d048 |
+| [dotweek.png](assets/lfs/dotweek.png) | dot跟踪新讲义时保留的三份记录 | 本例原创 | 98d58df878506180e1a57539921d57fe9b3bc67eeb4f3fca734647013cd2d032 |
+| [skywork.png](assets/lfs/skywork.png) | Skydive调整图例位置的前后对照 | 本例原创 | 964df9636d610ab019f881693043b3fc02c6573038145409139953a20768cef3 |
+| [codex-app-annotate.png](assets/lfs/codex-app-annotate.png) | Codex预览中的选区、编号与修改说明 | [ollama](https://raw.githubusercontent.com/ollama/ollama/4594b8afa0b82a8ba7eccb87d53c16a7a65ef0af/docs/images/codex-app-annotate.png) [LICENSE](licenses/ollama-LICENSE.txt) | 0f91bf7773c500ba224f861bee8a0784b4b4a9ae06e5d3b414cbee71422c8459 |
+| [cline-settings.png](assets/lfs/cline-settings.png) | Cline设置中的服务来源、模型和上下文长度 | [ollama](https://raw.githubusercontent.com/ollama/ollama/4594b8afa0b82a8ba7eccb87d53c16a7a65ef0af/docs/images/cline-settings.png) [LICENSE](licenses/ollama-LICENSE.txt) | 5f6709020d7eda305265ef6c6e375ec54453a09f18e9a590e05d2d00b8b05f8d |
+| [ollama-settings.png](assets/lfs/ollama-settings.png) | Ollama设置中的模型目录、上下文长度与网络开关 | [ollama](https://raw.githubusercontent.com/ollama/ollama/4594b8afa0b82a8ba7eccb87d53c16a7a65ef0af/docs/images/ollama-settings.png) [LICENSE](licenses/ollama-LICENSE.txt) | f01feaa93876ce9c22ff73c1a54cf3c858a334c5988c3c11b3a9e03f8db84241 |
+| [claudework.png](assets/lfs/claudework.png) | Claude系列工具整理纪要的分工 | 本例原创 | 1dc5a796cee3da956a12d3479596685816135f328f6c488b1998c6b2b63517c7 |
+| [gemread.png](assets/lfs/gemread.png) | 从检索公开资料到定位原始记录 | 本例原创 | 63cc7047fade74a54d15d60554e41919d3a3ecbde744130d578d6d029fb0431a |
+| [groktime.png](assets/lfs/groktime.png) | 从公开反馈到验证修复的时间线示例 | 本例原创 | 4ff587400510cacb6c1f7a777318528ff3e039ef059d7d1d6f2c3fd7d493d352 |
+| [kimiread.png](assets/lfs/kimiread.png) | Kimi整理功率参数时保留的测量条件 | 本例原创 | 072986f306712360aa9ddfac0eb5efcebce86013a79bd00225c58354a1fd7a2c |
+| [dswork.png](assets/lfs/dswork.png) | 用DeepSeek梳理申请条件中的时间歧义 | 本例原创 | e14219a803a28309e6908ec05317c7efb1da3f325d347426863c1454b2f1def2 |
+| [glmwork.png](assets/lfs/glmwork.png) | 用GLM分析操作录像并定位筛选条件 | 本例原创 | 68f91c9796c422b7b085fa7b66cbccb3e4736f0ec084e04310106c0da5e4be42 |
+| [mmwork.png](assets/lfs/mmwork.png) | MiniMax处理课件文字与语音的校对示例 | 本例原创 | c00fbadca5985259092abb9ec73f73fe5a75a27414ce18d1779811e5e7f37d12 |
+| [qwcheck.png](assets/lfs/qwcheck.png) | 千问核对商品标题与包装规格的示例 | 本例原创 | 97a8c071d3ae5c93598631c9f785dae426653f3bcf05e0aac2ba327be8fdf814 |
+| [traework.png](assets/lfs/traework.png) | 从豆包提取的时间点到TRAE制作的检索页 | 本例原创 | ee79ec9933444436273b04bce2c257af15b550fb5ed05cc55fe359b4eb9f114f |
+| [buddywork.png](assets/lfs/buddywork.png) | WorkBuddy按报名编号核对两批名单 | 本例原创 | ff733d388a54e8138e1b2cdadbb76592f143fb92c3423aaa82b2c0363bfaa59e |
+| [localrun.png](assets/lfs/localrun.png) | LM Studio本机对话与提供模型服务的操作示意 | 本例原创 | 9176e5d4832ff1d8ec48efc69acbca30ea4821119830b586e107ab012a1b4f0a |
+| [magroutes.png](assets/lfs/magroutes.png) | Magpie中的请求去向与技能分发示意 | 本例原创 | d3ade5a1f1df35ca67776f4d32d9d6fdc869d222c628cfe13be22808d5fe320f |

@@ -29,6 +29,7 @@ def create(mode: str, dest: Path):
             "results.qmd",
             "references.qmd",
             "sources.bib",
+            "online.csl",
         ):
             sources[name] = writing / "book" / name
         sources["response.png"] = writing / "response.png"

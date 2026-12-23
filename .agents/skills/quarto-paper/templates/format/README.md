@@ -15,6 +15,9 @@
 | 用途 | 样式 | 字体与行距 |
 |---|---|---|
 | 正文 | Body Text、First Paragraph | 宋体12 pt，首行24 pt，最小20 pt |
+| 封面副标题 | Subtitle | 黑体14 pt，西文Times New Roman |
+| 行内命令、文件名和字段名 | Verbatim Char | 继承所在段落的字体与字号 |
+| 独立代码块 | Source Code | 西文Consolas，中文宋体，11 pt |
 | 一级、二级、三级标题 | Heading 1、2、3 | 黑体16、15、14 pt，一级另起一页 |
 | 纯文字定行距 | FixedBody | 宋体12 pt，固定20 pt，首行24 pt |
 | 说明段 | NoteText | 楷体10.5 pt，固定18 pt，段前6 pt、段后9 pt |

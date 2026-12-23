@@ -30,7 +30,7 @@
 
 ## 对话、研究与开发工具 {.unnumbered}
 
-[ChatGPT](https://chatgpt.com/)　[Codex](https://github.com/openai/codex)　[dot](https://help.openai.com/en/articles/20001530-getting-started-with-your-dot)
+[ChatGPT](https://chatgpt.com/)　[Codex](https://github.com/openai/codex)　[dot](https://help.openai.com/en/articles/20001530-getting-started-with-your-dot)　[Skydive桌面演示](https://openai.com/index/meet-skydive/)
 
 [Claude](https://claude.com/)　[Claude Code](https://code.claude.com/docs/)　[Cowork](https://claude.com/product/cowork)
 
@@ -42,7 +42,7 @@
 
 [Kimi](https://www.kimi.com/)　[Kimi Code CLI](https://github.com/MoonshotAI/kimi-code)　[Kimi开放平台](https://platform.kimi.com/)
 
-[DeepSeek](https://chat.deepseek.com/)　[开发文档](https://api-docs.deepseek.com/zh-cn/)
+[DeepSeek](https://chat.deepseek.com/)　[开发文档](https://api-docs.deepseek.com/zh-cn/)　[DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)
 
 [智谱清言](https://chatglm.cn/)　[ZCode](https://zcode.z.ai/)　[智谱开放平台](https://bigmodel.cn/)
 
@@ -64,7 +64,7 @@
 
 以下标价取自第4章所列资料。核算时应分别记录币种、站点、周期、续费金额和超额处理方式。
 
-**海外应用**　ChatGPT Plus与Claude Pro按月付款均为20美元。ChatGPT Pro设100美元、200美元和500美元三档。Google AI Ultra可在Google One核对当前地区价格。Grok的Plus、Premium、Super和Ultra分别为8美元、30美元、100美元和200美元。
+**海外应用**　ChatGPT Plus与Claude Pro按月付款均为20美元。ChatGPT Pro设100美元、200美元和500美元三档。Google AI Plus、Pro在美国分别为9.99美元和19.99美元，Ultra有约100美元的月付档。Grok的Plus、Premium、Super和Ultra分别为8美元、30美元、100美元和200美元。
 
 **国内个人会员**　Kimi Go和Plus每月分别为49元和99元。WorkBuddy标准版、高级版和旗舰版单月购买依次为99元、199元和999元，连续包月分别为70元、140元和700元[@wrk]。核对套餐时先选择付款周期，再看积分和续费日期。
 
@@ -95,15 +95,11 @@ python test_summary.py
 
 配置单独的服务时，先在服务控制台取得模型标识和对应的地址，再把凭证填入客户端的安全输入区。以下是可供团队交流的配置记录示例。
 
-```text
-用途    核对公开资料
-输入    practice/penguins.csv
-写入    output/
-工具    文件读取、统计计算
-复核    记录有效数、缺失数和模型服务来源
-```
+> 本次任务核对公开资料，输入文件为practice/penguins.csv，输出目录为output。允许读取文件和运行统计程序。复核时记录有效数、缺失数和模型服务来源。
 
 # 附录E　构建与复用 {.unnumbered}
+
+本例用Quarto把分章源稿组织成一本书。扩展名为.qmd的文件保存正文、图片路径和文献标记，读者可以用文本编辑器打开。
 
 从仓库根目录拉取Git LFS原件，再打开示例的配置文件和分章目录。配置文件给出章节顺序、文献索引、引用样式和Word模板。正文中的相对图源路径指向共享素材目录。每幅图的公开来源、许可文件和校验值见工程中的figures.md。
 

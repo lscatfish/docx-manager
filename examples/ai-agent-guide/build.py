@@ -39,6 +39,33 @@ def arrange(path):
     doc.save(path)
 
 
+def check_citations(path):
+    """核对顺序编码制引文和文末条目，避免把未解析的引用带进交付稿。"""
+    doc = Document(path)
+    entries = []
+    cited = set()
+    for p in doc.paragraphs:
+        if p.style.name == "Bibliography":
+            match = re.match(r"\[(\d+)\]", p.text)
+            if not match or any(run.font.superscript for run in p.runs):
+                raise ValueError(f"文末编号异常 {p.text[:60]}")
+            entries.append(int(match[1]))
+            continue
+        for match in re.finditer(r"\[([\d,–-]+)\]", p.text):
+            for part in match[1].split(","):
+                ends = re.split("[–-]", part)
+                cited.update(range(int(ends[0]), int(ends[-1]) + 1))
+    raised = "".join(doc._element.xpath(
+        '//w:r[w:rPr/w:vertAlign[@w:val="superscript"]]/w:t/text()'
+    ))
+    expected = "".join(
+        ref for p in doc.paragraphs if p.style.name != "Bibliography"
+        for ref in re.findall(r"\[[\d,–-]+\]", p.text)
+    )
+    if not entries or raised != expected or sorted(cited) != entries:
+        raise ValueError("请检查正文上标、未解析的文献键和文末顺序编号")
+
+
 def main(name):
     if not re.fullmatch(r"[a-zA-Z0-9_-]+", name):
         raise ValueError("请用字母、数字、连字符或下划线命名输出目录")
@@ -67,6 +94,7 @@ def main(name):
         doc.core_properties.last_modified_by = ""
         doc.core_properties.author = ""
         doc.save(dest)
+        check_citations(dest)
         if word_report.images(source) - word_report.images(dest):
             raise ValueError("Word排版后图片发生变化")
         images = {hashlib.sha256(p.blob).digest() for p in Document(dest).part.package.parts

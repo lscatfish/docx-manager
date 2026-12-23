@@ -10,6 +10,7 @@ book:
     - references.qmd
 lang: zh
 bibliography: sources.bib
+csl: online.csl
 filters:
   - at: post-render
     path: ../../../scripts/spaces.lua

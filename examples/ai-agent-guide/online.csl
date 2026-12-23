@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <style xmlns="http://purl.org/net/xbiblio/csl" version="1.0" class="in-text">
   <info><title>中文技术指南网络文献顺序编码示例</title><id>https://github.com/lscatfish/docx-manager/online</id><updated>2026-12-23T00:00:00Z</updated></info>
-  <citation collapse="citation-number"><sort><key variable="citation-number"/></sort><layout prefix="[" suffix="]" delimiter=","><text variable="citation-number"/></layout></citation>
+  <citation collapse="citation-number"><sort><key variable="citation-number"/></sort><layout vertical-align="sup" prefix="[" suffix="]" delimiter=","><text variable="citation-number"/></layout></citation>
   <bibliography entry-spacing="0" line-spacing="1" hanging-indent="true">
     <layout><text variable="citation-number" prefix="[" suffix="] "/><names variable="author" suffix=". "><name/></names><text variable="title" suffix="[EB/OL]. "/><date variable="accessed" prefix="[" suffix="]. " delimiter="-"><date-part name="year"/><date-part name="month" form="numeric-leading-zeros"/><date-part name="day" form="numeric-leading-zeros"/></date><text variable="URL" suffix="."/></layout>
   </bibliography>
